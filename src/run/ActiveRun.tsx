@@ -1,0 +1,307 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { ExerciseRunner } from '../components/ExerciseRunner'
+import { useToast } from '../components/Toast'
+import { describeParams, getExercise } from '../data/exercises'
+import { db, newId, nowIso } from '../data/store'
+import type { ExerciseDef, ExerciseParams, ExerciseResult, TrainingPlan } from '../data/types'
+import { formatDuration, formatResult } from '../lib/format'
+import { unlockAudio } from '../lib/sound'
+
+type Run =
+  | { kind: 'exercise'; exercise: ExerciseDef; params: ExerciseParams }
+  | {
+      kind: 'training'
+      plan: TrainingPlan
+      sessionId: string
+      startedAt: string
+      index: number
+      results: ExerciseResult[]
+      finished: { totalSec: number } | null
+    }
+
+interface ActiveRunApi {
+  startExercise: (exercise: ExerciseDef, params: ExerciseParams) => void
+  startTraining: (plan: TrainingPlan) => void
+}
+
+const ActiveRunContext = createContext<ActiveRunApi>({ startExercise: () => {}, startTraining: () => {} })
+
+// eslint-disable-next-line react/only-export-components
+export function useActiveRun() {
+  return useContext(ActiveRunContext)
+}
+
+/**
+ * Hält eine laufende Übung oder ein laufendes Training. Wird über der ganzen App
+ * angezeigt, damit ein Tab-Wechsel nichts kaputt macht.
+ */
+export function ActiveRunProvider({ children }: { children: ReactNode }) {
+  const [run, setRun] = useState<Run | null>(null)
+  const toast = useToast()
+  const busy = run !== null && !(run.kind === 'training' && run.finished)
+
+  // Warnung beim Schließen oder Neuladen der Seite während einer Übung
+  useEffect(() => {
+    if (!busy) return
+    const handler = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [busy])
+
+  useEffect(() => {
+    document.body.classList.toggle('run-open', run !== null)
+    window.scrollTo({ top: 0 })
+  }, [run])
+
+  const api: ActiveRunApi = {
+    startExercise(exercise, params) {
+      unlockAudio()
+      setRun({ kind: 'exercise', exercise, params })
+    },
+    startTraining(plan) {
+      unlockAudio()
+      setRun({
+        kind: 'training',
+        plan,
+        sessionId: newId(),
+        startedAt: nowIso(),
+        index: 0,
+        results: [],
+        finished: null,
+      })
+    },
+  }
+
+  async function saveExercise(r: Extract<Run, { kind: 'exercise' }>, value: number, durationSec: number) {
+    try {
+      await db.exerciseResults.put({
+        id: newId(),
+        createdAt: nowIso(),
+        exerciseId: r.exercise.id,
+        params: r.params,
+        value,
+        durationSec,
+      })
+    } catch {
+      return // Fehlermeldung kommt aus der Datenschicht, Eingabe bleibt offen
+    }
+    toast(`Gespeichert: ${r.exercise.name}, ${formatResult(r.exercise, value)}`)
+    setRun(null)
+  }
+
+  async function finishTraining(r: Extract<Run, { kind: 'training' }>, results: ExerciseResult[]) {
+    const totalSec = Math.round((Date.now() - new Date(r.startedAt).getTime()) / 1000)
+    if (results.length > 0) {
+      try {
+        await db.trainingSessions.put({
+          id: r.sessionId,
+          planId: r.plan.id,
+          planName: r.plan.name,
+          startedAt: r.startedAt,
+          endedAt: nowIso(),
+          totalSec,
+          completedCount: results.length,
+          plannedCount: r.plan.items.length,
+          createdAt: nowIso(),
+        })
+      } catch {
+        // Fehler wird angezeigt; die Zusammenfassung trotzdem zeigen, die Ergebnisse sind gespeichert.
+      }
+    }
+    setRun({ ...r, results, finished: { totalSec } })
+  }
+
+  async function saveTrainingStep(r: Extract<Run, { kind: 'training' }>, value: number, durationSec: number) {
+    const item = r.plan.items[r.index]
+    const result: ExerciseResult = {
+      id: newId(),
+      createdAt: nowIso(),
+      exerciseId: item.exerciseId,
+      params: item.params,
+      value,
+      durationSec,
+      trainingSessionId: r.sessionId,
+    }
+    try {
+      await db.exerciseResults.put(result)
+    } catch {
+      return
+    }
+    const results = [...r.results, result]
+    if (r.index + 1 >= r.plan.items.length) await finishTraining(r, results)
+    else setRun({ ...r, index: r.index + 1, results })
+  }
+
+  function skipStep(r: Extract<Run, { kind: 'training' }>) {
+    if (r.index + 1 >= r.plan.items.length) void finishTraining(r, r.results)
+    else setRun({ ...r, index: r.index + 1 })
+  }
+
+  return (
+    <ActiveRunContext.Provider value={api}>
+      {children}
+      {run && (
+        <div className="run-overlay" role="dialog" aria-modal="true" aria-label="Laufende Übung">
+          <div className="run-inner">
+            {run.kind === 'exercise' && (
+              <ExerciseRunner
+                exercise={run.exercise}
+                params={run.params}
+                onCancel={() => setRun(null)}
+                onDone={(value, sec) => void saveExercise(run, value, sec)}
+              />
+            )}
+            {run.kind === 'training' && !run.finished && (
+              <TrainingStep
+                run={run}
+                onDone={(value, sec) => void saveTrainingStep(run, value, sec)}
+                onSkip={() => skipStep(run)}
+                onStop={() => {
+                  const msg = run.results.length
+                    ? 'Training jetzt beenden? Die bisher eingetragenen Übungen bleiben gespeichert.'
+                    : 'Training abbrechen? Es wurde noch nichts eingetragen.'
+                  if (!window.confirm(msg)) return
+                  if (run.results.length) void finishTraining(run, run.results)
+                  else setRun(null)
+                }}
+              />
+            )}
+            {run.kind === 'training' && run.finished && (
+              <TrainingSummary run={run} totalSec={run.finished.totalSec} onClose={() => setRun(null)} />
+            )}
+          </div>
+        </div>
+      )}
+    </ActiveRunContext.Provider>
+  )
+}
+
+function useClock(startIso: string): number {
+  const start = new Date(startIso).getTime()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  return Math.max(0, Math.floor((now - start) / 1000))
+}
+
+function TrainingStep({
+  run,
+  onDone,
+  onSkip,
+  onStop,
+}: {
+  run: Extract<Run, { kind: 'training' }>
+  onDone: (value: number, sec: number) => void
+  onSkip: () => void
+  onStop: () => void
+}) {
+  const total = useClock(run.startedAt)
+  const item = run.plan.items[run.index]
+  const exercise = getExercise(item.exerciseId)
+  const next = run.plan.items[run.index + 1]
+  const nextEx = next ? getExercise(next.exerciseId) : undefined
+
+  return (
+    <div className="stack">
+      <div className="run-head">
+        <div>
+          <div className="run-title">{run.plan.name}</div>
+          <div className="muted small">Gesamtzeit {formatDuration(total)}</div>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={onStop}>
+          Training beenden
+        </button>
+      </div>
+      <div className="progress" aria-hidden="true">
+        {run.plan.items.map((it, i) => (
+          <span key={it.id} className={i < run.index ? 'done' : i === run.index ? 'current' : ''} />
+        ))}
+      </div>
+      {exercise ? (
+        <ExerciseRunner
+          key={run.index}
+          exercise={exercise}
+          params={item.params}
+          targetSec={item.minutes * 60}
+          caption={`Übung ${run.index + 1} von ${run.plan.items.length} · Richtzeit ${item.minutes} min`}
+          cancelLabel="Überspringen"
+          cancelConfirm="Diese Übung überspringen? Es wird nichts eingetragen."
+          onCancel={onSkip}
+          onDone={onDone}
+        />
+      ) : (
+        <div className="card stack">
+          <p>Diese Übung gibt es nicht mehr.</p>
+          <button type="button" className="btn" onClick={onSkip}>
+            Weiter
+          </button>
+        </div>
+      )}
+      {nextEx && (
+        <p className="muted small">
+          Danach: {nextEx.name}
+          {describeParams(nextEx, next.params) && ` · ${describeParams(nextEx, next.params)}`} ({next.minutes} min)
+        </p>
+      )}
+    </div>
+  )
+}
+
+function TrainingSummary({
+  run,
+  totalSec,
+  onClose,
+}: {
+  run: Extract<Run, { kind: 'training' }>
+  totalSec: number
+  onClose: () => void
+}) {
+  return (
+    <section className="card stack">
+      <header>
+        <p className="muted small">Training abgeschlossen</p>
+        <h2 className="card-title">{run.plan.name}</h2>
+      </header>
+      <div className="tiles">
+        <div className="tile">
+          <div className="tile-label">Gesamtzeit</div>
+          <div className="tile-value">{formatDuration(totalSec)}</div>
+        </div>
+        <div className="tile">
+          <div className="tile-label">Übungen</div>
+          <div className="tile-value">
+            {run.results.length} von {run.plan.items.length}
+          </div>
+        </div>
+      </div>
+      {run.results.length > 0 && (
+        <ul className="list">
+          {run.results.map((r) => {
+            const ex = getExercise(r.exerciseId)
+            if (!ex) return null
+            const p = describeParams(ex, r.params)
+            return (
+              <li key={r.id} className="list-item">
+                <div className="list-main">
+                  <div className="list-title">
+                    {ex.name}
+                    {p && <span className="muted"> · {p}</span>}
+                  </div>
+                  {r.durationSec !== null && <div className="muted small">Dauer {formatDuration(r.durationSec)}</div>}
+                </div>
+                <div className="list-value">{formatResult(ex, r.value)}</div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Fertig
+        </button>
+      </div>
+    </section>
+  )
+}
