@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ParamPicker } from '../../components/ParamPicker'
 import { useToast } from '../../components/Toast'
-import { EXERCISES, PAUSE_ID, defaultParams, getExercise, isKnownItem, isPause } from '../../data/exercises'
+import { EXERCISES, PAUSE_ID, defaultParams, getExercise, isPause, usableItems } from '../../data/exercises'
 import { db, newId, nowIso, useTrainingPlans } from '../../data/store'
 import type { TrainingItem, TrainingPlan } from '../../data/types'
 
@@ -28,9 +28,7 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
   const [draft, setDraft] = useState<Draft>(() => ({
     name: existing?.name ?? '',
     // Übungen, die es nicht mehr gibt (z. B. Highscore), fallen beim Bearbeiten weg.
-    items: (existing?.items ?? [])
-      .filter(isKnownItem)
-      .map((i) => ({ ...i, minutes: String(i.minutes) })),
+    items: usableItems(existing?.items ?? []).map((i) => ({ ...i, minutes: String(i.minutes) })),
   }))
   const [errors, setErrors] = useState<string[]>([])
   const [saving, setSaving] = useState(false)

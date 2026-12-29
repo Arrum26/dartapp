@@ -194,7 +194,19 @@ export const EXERCISES: ExerciseDef[] = [
   {
     id: 'checkoutking',
     name: 'Checkout-König',
-    params: [],
+    splitStats: true,
+    params: [
+      {
+        key: 'rounds',
+        label: 'Aufnahmen',
+        options: ['2', '3', '4'].map((v) => ({ value: v, label: v })),
+        defaultValue: '3',
+        display: 'valueFirst',
+      },
+    ],
+    // Ältere Einträge hatten noch keine Auswahl der Aufnahmen.
+    legacyParams: { rounds: '-' },
+    formatParams: (p) => (p.rounds === '-' ? 'ohne Angabe der Aufnahmen' : `${p.rounds} Aufnahmen`),
     result: { kind: 'ratio', label: 'Geschafft', min: 0, max: 999 },
   },
   {
@@ -238,6 +250,14 @@ export function segmentDarts(ex: ExerciseDef, params: ExerciseParams): number | 
 export const PAUSE_ID = 'pause'
 
 export const isPause = (item: Pick<TrainingItem, 'exerciseId'>) => item.exerciseId === PAUSE_ID
+
+/** Schritte eines gespeicherten Trainings: Unbekannte Übungen fallen weg, neue Auswahlfelder bekommen ihren Standardwert. */
+export function usableItems(items: TrainingItem[]): TrainingItem[] {
+  return items.filter(isKnownItem).map((i) => {
+    const ex = isPause(i) ? undefined : getExercise(i.exerciseId)
+    return ex ? { ...i, params: { ...defaultParams(ex), ...i.params } } : i
+  })
+}
 
 /** Gehört der Schritt noch in ein Training? (Pause oder Übung, die es noch gibt) */
 export const isKnownItem = (item: Pick<TrainingItem, 'exerciseId'>) => isPause(item) || getExercise(item.exerciseId) !== undefined

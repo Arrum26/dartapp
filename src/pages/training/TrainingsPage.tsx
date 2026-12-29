@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useToast } from '../../components/Toast'
-import { describeParams, getExercise, isKnownItem, isPause } from '../../data/exercises'
+import { describeParams, getExercise, isPause, usableItems } from '../../data/exercises'
 import { db, newId, nowIso, useTrainingPlans, useTrainingSessions } from '../../data/store'
 import type { TrainingPlan } from '../../data/types'
 import { formatDay } from '../../lib/dates'
@@ -69,7 +69,7 @@ export function TrainingsPage() {
 
       {sorted.map((stored) => {
         // Übungen, die es nicht mehr gibt (z. B. Highscore), werden ausgelassen.
-        const plan = { ...stored, items: stored.items.filter(isKnownItem) }
+        const plan = { ...stored, items: usableItems(stored.items) }
         const minutes = plan.items.reduce((s, i) => s + i.minutes, 0)
         const exerciseCount = plan.items.filter((i) => !isPause(i)).length
         const pauseCount = plan.items.length - exerciseCount
