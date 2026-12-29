@@ -1,16 +1,19 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ExerciseRunner } from '../components/ExerciseRunner'
 import { useToast } from '../components/Toast'
-import { describeParams, getExercise, isPause, normalizeParams } from '../data/exercises'
-import { db, newId, nowIso } from '../data/store'
+import { describeParams, getExercise, isGame, isPause, isSpecialItem, normalizeParams } from '../data/exercises'
+import { db, newId, nowIso, useGames, useOpponents } from '../data/store'
+import { GameForm } from '../pages/games/GameForm'
+import { lastMode } from '../lib/games'
 import type { ExerciseDef, ExerciseParams, ExerciseResult, ResultEntry, TrainingItem, TrainingPlan } from '../data/types'
 import { formatDuration, formatResult } from '../lib/format'
 import { playAlarm, unlockAudio } from '../lib/sound'
 import { useStopwatch } from '../hooks/useStopwatch'
 import { useWakeLock } from '../hooks/useWakeLock'
 
-/** Anzahl der echten Übungen (ohne Pausen) */
-const countExercises = (items: TrainingItem[]) => items.filter((i) => !isPause(i)).length
+/** Anzahl der echten Übungen (ohne Pausen und Spiele) */
+const countExercises = (items: TrainingItem[]) => items.filter((i) => !isSpecialItem(i)).length
+const countGames = (items: TrainingItem[]) => items.filter(isGame).length
 
 type Run =
   | { kind: 'exercise'; exercise: ExerciseDef; params: ExerciseParams }
@@ -21,6 +24,8 @@ type Run =
       startedAt: string
       index: number
       results: ExerciseResult[]
+      /** Zahl der im Training eingetragenen Spiele */
+      games: number
       finished: { totalSec: number } | null
     }
 
@@ -72,6 +77,7 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
         startedAt: nowIso(),
         index: 0,
         results: [],
+        games: 0,
         finished: null,
       })
     },
@@ -96,7 +102,7 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
 
   async function finishTraining(r: Extract<Run, { kind: 'training' }>, results: ExerciseResult[]) {
     const totalSec = Math.round((Date.now() - new Date(r.startedAt).getTime()) / 1000)
-    if (results.length > 0) {
+    if (results.length > 0 || r.games > 0) {
       try {
         await db.trainingSessions.put({
           id: r.sessionId,
@@ -107,6 +113,7 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
           totalSec,
           completedCount: results.length,
           plannedCount: countExercises(r.plan.items),
+          gameCount: r.games,
           createdAt: nowIso(),
         })
       } catch {
@@ -137,6 +144,10 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
     else setRun({ ...r, index: r.index + 1, results })
   }
 
+  function gameSaved(r: Extract<Run, { kind: 'training' }>) {
+    skipStep({ ...r, games: r.games + 1 })
+  }
+
   function skipStep(r: Extract<Run, { kind: 'training' }>) {
     if (r.index + 1 >= r.plan.items.length) void finishTraining(r, r.results)
     else setRun({ ...r, index: r.index + 1 })
@@ -162,12 +173,14 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
                 run={run}
                 onDone={(entry, sec) => void saveTrainingStep(run, entry, sec)}
                 onSkip={() => skipStep(run)}
+                onGameSaved={() => gameSaved(run)}
                 onStop={() => {
-                  const msg = run.results.length
-                    ? 'Training jetzt beenden? Die bisher eingetragenen Übungen bleiben gespeichert.'
+                  const anything = run.results.length > 0 || run.games > 0
+                  const msg = anything
+                    ? 'Training jetzt beenden? Alles bisher Eingetragene bleibt gespeichert.'
                     : 'Training abbrechen? Es wurde noch nichts eingetragen.'
                   if (!window.confirm(msg)) return
-                  if (run.results.length) void finishTraining(run, run.results)
+                  if (anything) void finishTraining(run, run.results)
                   else setRun(null)
                 }}
               />
@@ -196,18 +209,20 @@ function TrainingStep({
   run,
   onDone,
   onSkip,
+  onGameSaved,
   onStop,
 }: {
   run: Extract<Run, { kind: 'training' }>
   onDone: (entry: ResultEntry, sec: number) => void
   onSkip: () => void
+  onGameSaved: () => void
   onStop: () => void
 }) {
   const total = useClock(run.startedAt)
   const item = run.plan.items[run.index]
   const exercise = getExercise(item.exerciseId)
   const next = run.plan.items[run.index + 1]
-  const nextEx = next && !isPause(next) ? getExercise(next.exerciseId) : undefined
+  const nextEx = next && !isSpecialItem(next) ? getExercise(next.exerciseId) : undefined
   const exerciseNo = countExercises(run.plan.items.slice(0, run.index + 1))
   const exerciseTotal = countExercises(run.plan.items)
 
@@ -229,6 +244,14 @@ function TrainingStep({
       </div>
       {isPause(item) ? (
         <PauseStep key={run.index} minutes={item.minutes} onDone={onSkip} isLast={!next} />
+      ) : isGame(item) ? (
+        <GameStep
+          key={run.index}
+          sessionId={run.sessionId}
+          caption={`Spiel${countGames(run.plan.items) > 1 ? ` ${countGames(run.plan.items.slice(0, run.index + 1))} von ${countGames(run.plan.items)}` : ''} · Richtzeit ${item.minutes} min`}
+          onSaved={onGameSaved}
+          onSkip={onSkip}
+        />
       ) : exercise ? (
         <ExerciseRunner
           key={run.index}
@@ -249,13 +272,44 @@ function TrainingStep({
           </button>
         </div>
       )}
-      {next && isPause(next) && <p className="muted small">Danach: Pause ({next.minutes} min)</p>}
+      {next && isSpecialItem(next) && (
+        <p className="muted small">
+          Danach: {isPause(next) ? 'Pause' : 'Spiel'} ({next.minutes} min)
+        </p>
+      )}
       {nextEx && (
         <p className="muted small">
           Danach: {nextEx.name}
           {describeParams(nextEx, next.params) && ` · ${describeParams(nextEx, next.params)}`} ({next.minutes} min)
         </p>
       )}
+    </div>
+  )
+}
+
+/** Spiel im Training: dasselbe Formular wie unter Spiele, gespeichert wird auch dort. */
+function GameStep({
+  sessionId,
+  caption,
+  onSaved,
+  onSkip,
+}: {
+  sessionId: string
+  caption: string
+  onSaved: () => void
+  onSkip: () => void
+}) {
+  const games = useGames()
+  const opponents = useOpponents()
+  if (games === null || opponents === null) return <p className="muted">Lädt …</p>
+  return (
+    <div className="stack">
+      <p className="muted small">{caption}</p>
+      <GameForm
+        opponents={opponents}
+        defaultMode={lastMode(games)}
+        embedded={{ trainingSessionId: sessionId, onSaved, onSkip }}
+      />
     </div>
   )
 }
@@ -320,12 +374,22 @@ function TrainingSummary({
           <div className="tile-label">Gesamtzeit</div>
           <div className="tile-value">{formatDuration(totalSec)}</div>
         </div>
-        <div className="tile">
-          <div className="tile-label">Übungen</div>
-          <div className="tile-value">
-            {run.results.length} von {countExercises(run.plan.items)}
+        {countExercises(run.plan.items) > 0 && (
+          <div className="tile">
+            <div className="tile-label">Übungen</div>
+            <div className="tile-value">
+              {run.results.length} von {countExercises(run.plan.items)}
+            </div>
           </div>
-        </div>
+        )}
+        {countGames(run.plan.items) > 0 && (
+          <div className="tile">
+            <div className="tile-label">Spiele eingetragen</div>
+            <div className="tile-value">
+              {run.games} von {countGames(run.plan.items)}
+            </div>
+          </div>
+        )}
       </div>
       {run.results.length > 0 && (
         <ul className="list">

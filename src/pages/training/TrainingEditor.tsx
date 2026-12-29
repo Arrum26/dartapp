@@ -2,7 +2,18 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ParamPicker } from '../../components/ParamPicker'
 import { useToast } from '../../components/Toast'
-import { EXERCISES, PAUSE_ID, defaultParams, getExercise, isPause, usableItems } from '../../data/exercises'
+import {
+  EXERCISES,
+  GAME_ID,
+  PAUSE_ID,
+  defaultParams,
+  describeSteps,
+  getExercise,
+  isGame,
+  isPause,
+  isSpecialItem,
+  usableItems,
+} from '../../data/exercises'
 import { db, newId, nowIso, useTrainingPlans } from '../../data/store'
 import type { TrainingItem, TrainingPlan } from '../../data/types'
 
@@ -50,6 +61,9 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
   const addPause = () =>
     setDraft((d) => ({ ...d, items: [...d.items, { id: newId(), exerciseId: PAUSE_ID, params: {}, minutes: '5' }] }))
 
+  const addGame = () =>
+    setDraft((d) => ({ ...d, items: [...d.items, { id: newId(), exerciseId: GAME_ID, params: {}, minutes: '20' }] }))
+
   const addItem = (exerciseId: string) => {
     const ex = getExercise(exerciseId)!
     setDraft((d) => ({
@@ -70,7 +84,7 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
     const errs: string[] = []
     const name = draft.name.trim()
     if (!name) errs.push('Gib dem Training einen Namen.')
-    if (!draft.items.some((i) => !isPause(i))) errs.push('Füge mindestens eine Übung hinzu.')
+    if (!draft.items.some((i) => !isPause(i))) errs.push('Füge mindestens eine Übung oder ein Spiel hinzu.')
     const items: TrainingItem[] = []
     draft.items.forEach((it, i) => {
       const ex = getExercise(it.exerciseId)
@@ -112,8 +126,6 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
   }
 
   const totalMinutes = draft.items.reduce((s, i) => s + (Number(i.minutes) || 0), 0)
-  const exerciseCount = draft.items.filter((i) => !isPause(i)).length
-  const pauseCount = draft.items.length - exerciseCount
 
   return (
     <div className="stack">
@@ -136,13 +148,15 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
 
       {draft.items.map((it, i) => {
         const pause = isPause(it)
-        const ex = pause ? undefined : getExercise(it.exerciseId)
-        if (!pause && !ex) return null
+        const game = isGame(it)
+        const ex = isSpecialItem(it) ? undefined : getExercise(it.exerciseId)
+        if (!pause && !game && !ex) return null
+        const kindName = pause ? 'Pause' : game ? 'Spiel' : 'Übung'
         return (
-          <section key={it.id} className={`card stack${pause ? ' pause-item' : ''}`}>
+          <section key={it.id} className={`card stack${pause ? ' pause-item' : ''}${game ? ' game-item' : ''}`}>
             <div className="item-head">
               <h3 className="card-title">
-                {i + 1}. {pause ? 'Pause' : ex!.name}
+                {i + 1}. {pause ? 'Pause' : game ? 'Spiel' : ex!.name}
               </h3>
               <div className="item-actions">
                 <button
@@ -168,8 +182,8 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label={pause ? 'Pause entfernen' : 'Übung entfernen'}
-                  title={pause ? 'Pause entfernen' : 'Übung entfernen'}
+                  aria-label={`${kindName} entfernen`}
+                  title={`${kindName} entfernen`}
                   onClick={() => removeItem(i)}
                 >
                   ✕
@@ -188,6 +202,11 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
               />
             )}
             {ex?.validate?.(it.params) && <p className="error">{ex.validate(it.params)}</p>}
+            {game && (
+              <p className="muted small">
+                Im Training trägst du das Spiel wie unter Spiele ein. Es wird dort gespeichert und zählt in die Spiel-Statistik.
+              </p>
+            )}
             <label className="field field-inline">
               <span className="field-label">{pause ? 'Dauer (Minuten)' : 'Richtzeit (Minuten)'}</span>
               <input
@@ -202,8 +221,11 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
       })}
 
       <section className="card stack">
-        <h3 className="field-label">Übung oder Pause hinzufügen</h3>
+        <h3 className="field-label">Übung, Spiel oder Pause hinzufügen</h3>
         <div className="chips">
+          <button type="button" className="chip chip-pause" onClick={addGame}>
+            + Spiel
+          </button>
           <button type="button" className="chip chip-pause" onClick={addPause}>
             + Pause
           </button>
@@ -226,8 +248,7 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
 
       <div className="row sticky-actions">
         <span className="muted small grow">
-          {exerciseCount} {exerciseCount === 1 ? 'Übung' : 'Übungen'}
-          {pauseCount > 0 && ` · ${pauseCount} ${pauseCount === 1 ? 'Pause' : 'Pausen'}`} · {totalMinutes} min
+          {describeSteps(draft.items)} · {totalMinutes} min
         </span>
         <button type="button" className="btn btn-ghost" onClick={() => navigate('/training/trainings')}>
           Abbrechen

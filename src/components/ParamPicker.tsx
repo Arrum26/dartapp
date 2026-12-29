@@ -1,3 +1,4 @@
+import { paramVisible } from '../data/exercises'
 import type { ExerciseDef, ExerciseParams } from '../data/types'
 
 interface Props {
@@ -13,7 +14,7 @@ export function ParamPicker({ exercise, value, onChange }: Props) {
   }
   return (
     <div className="stack">
-      {exercise.params.map((p) => (
+      {exercise.params.filter((p) => paramVisible(p, value)).map((p) => (
         <fieldset key={p.key} className="field">
           <legend className="field-label">{p.label}</legend>
           <div className="chips">

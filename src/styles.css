@@ -1198,3 +1198,20 @@ body.run-open {
 .chip-pause {
   border-style: dashed;
 }
+
+/* Ergebnis gewonnen / verloren */
+.winloss {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.btn-big {
+  padding: 18px 12px;
+  font-size: 1.15rem;
+}
+
+/* Spiel im Trainingsplan */
+.game-item {
+  border-left: 3px solid var(--accent);
+}

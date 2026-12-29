@@ -1,5 +1,5 @@
 /** Was am Ende einer Übung eingetragen wird. ratio = "geschafft von versucht", z. B. 7 von 12 Checkouts */
-export type ResultKind = 'points' | 'percent' | 'hits' | 'ratio' | 'number'
+export type ResultKind = 'points' | 'percent' | 'hits' | 'ratio' | 'number' | 'winloss'
 
 export interface ParamOption {
   value: string
@@ -17,6 +17,8 @@ export interface ParamDef {
   display?: 'labelFirst' | 'valueFirst' | 'valueOnly'
   /** Text für die Übersicht, z. B. "Aufnahmen oder Zeit" (sonst aus den Optionen gebaut) */
   summary?: string
+  /** Auswahl nur anzeigen, wenn diese Bedingung erfüllt ist (z. B. Bot-Stärke nur bei Bot) */
+  showIf?: (params: ExerciseParams) => boolean
 }
 
 export interface ResultDef {
@@ -109,6 +111,8 @@ export interface TrainingSession {
   totalSec: number
   completedCount: number
   plannedCount: number
+  /** Im Training eingetragene Spiele */
+  gameCount?: number
   createdAt: string
 }
 
@@ -118,7 +122,7 @@ export interface Opponent {
   createdAt: string
 }
 
-export type GameType = 'liga' | 'turnier' | 'freundschaft'
+export type GameType = 'liga' | 'turnier' | 'freundschaft' | 'training'
 
 export interface Game {
   id: string
@@ -148,4 +152,6 @@ export interface Game {
   highFinishes: number[]
   notes: string
   createdAt: string
+  /** Im Rahmen eines Trainings eingetragen */
+  trainingSessionId?: string
 }

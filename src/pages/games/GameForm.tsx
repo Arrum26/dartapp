@@ -6,7 +6,7 @@ import type { Game, GameType, Opponent } from '../../data/types'
 import { toDateKey } from '../../lib/dates'
 import { finishError } from '../../lib/finishes'
 import { parseNumber } from '../../lib/format'
-import { GAME_TYPES } from '../../lib/games'
+import { GAME_TYPES, lastMode } from '../../lib/games'
 
 export function GameFormPage() {
   const { gameId } = useParams()
@@ -15,9 +15,15 @@ export function GameFormPage() {
   if (games === null || opponents === null) return <p className="muted">Lädt …</p>
   const existing = gameId ? games.find((g) => g.id === gameId) : undefined
   if (gameId && !existing) return <p className="muted">Dieses Spiel gibt es nicht mehr.</p>
-  // Den Spielmodus vom letzten Spiel vorschlagen
-  const lastMode = [...games].sort((a, b) => b.date.localeCompare(a.date))[0]?.mode ?? '501'
-  return <GameForm key={gameId ?? 'neu'} existing={existing} opponents={opponents} defaultMode={lastMode} />
+  return <GameForm key={gameId ?? 'neu'} existing={existing} opponents={opponents} defaultMode={lastMode(games)} />
+}
+
+
+/** Einstellungen, wenn das Formular in einem laufenden Training steckt */
+export interface EmbeddedGame {
+  trainingSessionId: string
+  onSaved: () => void
+  onSkip: () => void
 }
 
 type Draft = Record<
@@ -44,15 +50,26 @@ type Draft = Record<
 
 const str = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v).replace('.', ','))
 
-function GameForm({ existing, opponents, defaultMode }: { existing?: Game; opponents: Opponent[]; defaultMode: string }) {
-  const navigate = useNavigate()
+export function GameForm({
+  existing,
+  opponents,
+  defaultMode,
+  embedded,
+}: {
+  existing?: Game
+  opponents: Opponent[]
+  defaultMode: string
+  embedded?: EmbeddedGame
+}) {
+  const routerNavigate = useNavigate()
+  const navigate = (to: string) => (embedded ? embedded.onSkip() : routerNavigate(to))
   const toast = useToast()
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [d, setD] = useState<Draft>(() => ({
     date: existing?.date ?? toDateKey(new Date()),
     opponent: existing ? (opponents.find((o) => o.id === existing.opponentId)?.name ?? '') : '',
-    type: existing?.type ?? 'liga',
+    type: existing?.type ?? (embedded ? 'training' : 'liga'),
     mode: existing?.mode ?? defaultMode,
     format: existing?.format ?? '',
     setsWon: str(existing?.setsWon),
@@ -176,6 +193,7 @@ function GameForm({ existing, opponents, defaultMode }: { existing?: Game; oppon
         highFinishes: d.highFinishes,
         notes: d.notes.trim(),
         createdAt: existing?.createdAt ?? nowIso(),
+        ...(embedded ? { trainingSessionId: embedded.trainingSessionId } : existing?.trainingSessionId ? { trainingSessionId: existing.trainingSessionId } : {}),
       },
     }
   }
@@ -195,7 +213,8 @@ function GameForm({ existing, opponents, defaultMode }: { existing?: Game; oppon
       }
       await db.games.put({ ...checked.game, opponentId: opp.id })
       toast(existing ? 'Spiel gespeichert' : `Spiel gegen ${opp.name} eingetragen`)
-      navigate('/spiele/liste')
+      if (embedded) embedded.onSaved()
+      else routerNavigate('/spiele/liste')
     } catch {
       setSaving(false)
     }
@@ -206,7 +225,7 @@ function GameForm({ existing, opponents, defaultMode }: { existing?: Game; oppon
     try {
       await db.games.remove(existing.id)
       toast('Spiel gelöscht')
-      navigate('/spiele/liste')
+      routerNavigate('/spiele/liste')
     } catch {
       // Fehler wird angezeigt
     }
@@ -226,12 +245,15 @@ function GameForm({ existing, opponents, defaultMode }: { existing?: Game; oppon
 
   return (
     <div className="stack">
-      <button type="button" className="link-btn" onClick={() => navigate('/spiele/liste')}>
-        ← Alle Spiele
-      </button>
+      {!embedded && (
+        <button type="button" className="link-btn" onClick={() => navigate('/spiele/liste')}>
+          ← Alle Spiele
+        </button>
+      )}
 
       <section className="card stack">
         <h2 className="card-title">{existing ? 'Spiel bearbeiten' : 'Spiel eintragen'}</h2>
+        {embedded && <p className="muted small">Wird auch unter Spiele gespeichert und zählt in die Spiel-Statistik.</p>}
         <div className="form-grid">
           <Field label="Datum" error={errors.date}>
             <input className="input" type="date" value={d.date} onChange={(e) => set('date')(e.target.value)} />
@@ -370,8 +392,15 @@ function GameForm({ existing, opponents, defaultMode }: { existing?: Game; oppon
           </button>
         )}
         <span className="grow" />
-        <button type="button" className="btn btn-ghost" onClick={() => navigate('/spiele/liste')}>
-          Abbrechen
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => {
+            if (embedded && !window.confirm('Dieses Spiel überspringen? Es wird nichts eingetragen.')) return
+            navigate('/spiele/liste')
+          }}
+        >
+          {embedded ? 'Überspringen' : 'Abbrechen'}
         </button>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
           Speichern

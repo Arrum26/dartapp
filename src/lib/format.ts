@@ -38,6 +38,8 @@ export function formatResult(ex: ExerciseDef, entry: ResultEntry & { params?: Ex
       return attempts ? `${formatNumber(value)} von ${formatNumber(attempts)} (${formatNumber((value / attempts) * 100)} %)` : formatNumber(value)
     case 'number':
       return formatNumber(value)
+    case 'winloss':
+      return value === 1 ? 'Gewonnen' : 'Verloren'
     case 'percent':
       return `${formatNumber(value)} %`
     case 'hits': {

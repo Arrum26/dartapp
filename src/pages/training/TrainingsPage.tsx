@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useToast } from '../../components/Toast'
-import { describeParams, getExercise, isPause, usableItems } from '../../data/exercises'
+import { describeParams, describeSteps, getExercise, isGame, isPause, usableItems } from '../../data/exercises'
 import { db, newId, nowIso, useTrainingPlans, useTrainingSessions } from '../../data/store'
 import type { TrainingPlan } from '../../data/types'
 import { formatDay } from '../../lib/dates'
@@ -71,25 +71,24 @@ export function TrainingsPage() {
         // Übungen, die es nicht mehr gibt (z. B. Highscore), werden ausgelassen.
         const plan = { ...stored, items: usableItems(stored.items) }
         const minutes = plan.items.reduce((s, i) => s + i.minutes, 0)
-        const exerciseCount = plan.items.filter((i) => !isPause(i)).length
-        const pauseCount = plan.items.length - exerciseCount
+        const stepCount = plan.items.filter((i) => !isPause(i)).length
         const last = lastDone.get(plan.id)
         return (
           <article key={plan.id} className="card stack-sm">
             <div>
               <h2 className="card-title">{plan.name}</h2>
               <p className="muted small">
-                {exerciseCount} {exerciseCount === 1 ? 'Übung' : 'Übungen'}
-                {pauseCount > 0 && ` · ${pauseCount} ${pauseCount === 1 ? 'Pause' : 'Pausen'}`} · {minutes} min
+                {describeSteps(plan.items)} · {minutes} min
                 {last && ` · zuletzt am ${formatDay(last)}`}
               </p>
             </div>
             <ol className="plan-items">
               {plan.items.map((it) => {
-                if (isPause(it)) {
+                if (isPause(it) || isGame(it)) {
                   return (
-                    <li key={it.id} className="muted">
-                      Pause · {it.minutes} min
+                    <li key={it.id} className={isPause(it) ? 'muted' : undefined}>
+                      {isPause(it) ? 'Pause' : 'Spiel'}
+                      <span className="muted"> · {it.minutes} min</span>
                     </li>
                   )
                 }
@@ -117,7 +116,7 @@ export function TrainingsPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={exerciseCount === 0}
+                disabled={stepCount === 0}
                 onClick={() => startTraining(plan)}
               >
                 Starten

@@ -1,5 +1,5 @@
 import { mean } from '../lib/stats'
-import type { ExerciseDef, ExerciseParams, ParamOption, ResultEntry, TrainingItem } from './types'
+import type { ExerciseDef, ParamDef, ExerciseParams, ParamOption, ResultEntry, TrainingItem } from './types'
 
 function numberOptions(from: number, to: number): ParamOption[] {
   const options: ParamOption[] = []
@@ -158,7 +158,7 @@ export const EXERCISES: ExerciseDef[] = [
       {
         key: 'limit',
         label: 'Umfang',
-        options: limitOptions([10, 15, 20, 25, 30], [10, 15, 20]),
+        options: limitOptions([10, 15, 20, 25, 30], [5, 10, 15, 20]),
         defaultValue: 'a10',
         display: 'valueOnly',
         summary: 'Aufnahmen oder Zeit',
@@ -190,6 +190,32 @@ export const EXERCISES: ExerciseDef[] = [
       },
     ],
     result: { kind: 'number', label: 'Erreichte Zahl', min: 121, max: 170 },
+  },
+  {
+    // Cricket gegen Bot (mit Stärke) oder Spieler; eingetragen wird gewonnen oder verloren.
+    id: 'cricket',
+    name: 'Cricket',
+    splitStats: true,
+    params: [
+      {
+        key: 'opponent',
+        label: 'Gegner',
+        options: [
+          { value: 'bot', label: 'Bot' },
+          { value: 'player', label: 'Spieler' },
+        ],
+      },
+      {
+        key: 'strength',
+        label: 'Stärke des Bots',
+        options: ['45', '50', '55', '60', '65'].map((v) => ({ value: v, label: `${v}er Average` })),
+        defaultValue: '55',
+        summary: 'Bot-Stärke 45er–65er',
+        showIf: (p) => p.opponent === 'bot',
+      },
+    ],
+    formatParams: (p) => (p.opponent === 'bot' ? `gegen Bot (${p.strength}er Average)` : 'gegen Spieler'),
+    result: { kind: 'winloss', label: 'Gewonnen / verloren', min: 0, max: 1 },
   },
   {
     id: 'checkoutking',
@@ -251,16 +277,36 @@ export const PAUSE_ID = 'pause'
 
 export const isPause = (item: Pick<TrainingItem, 'exerciseId'>) => item.exerciseId === PAUSE_ID
 
+/** Kennung für ein Spiel im Training (wird wie unter Spiele eingetragen) */
+export const GAME_ID = 'game'
+
+export const isGame = (item: Pick<TrainingItem, 'exerciseId'>) => item.exerciseId === GAME_ID
+
+/** Pause oder Spiel: Schritte ohne Übungsergebnis */
+export const isSpecialItem = (item: Pick<TrainingItem, 'exerciseId'>) => isPause(item) || isGame(item)
+
+/** "2 Übungen · 1 Spiel · 1 Pause" */
+export function describeSteps(items: Pick<TrainingItem, 'exerciseId'>[]): string {
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+  const games = items.filter(isGame).length
+  const pauses = items.filter(isPause).length
+  const exercises = items.length - games - pauses
+  const parts = [n(exercises, 'Übung', 'Übungen')]
+  if (games) parts.push(n(games, 'Spiel', 'Spiele'))
+  if (pauses) parts.push(n(pauses, 'Pause', 'Pausen'))
+  return parts.join(' · ')
+}
+
 /** Schritte eines gespeicherten Trainings: Unbekannte Übungen fallen weg, neue Auswahlfelder bekommen ihren Standardwert. */
 export function usableItems(items: TrainingItem[]): TrainingItem[] {
   return items.filter(isKnownItem).map((i) => {
-    const ex = isPause(i) ? undefined : getExercise(i.exerciseId)
+    const ex = isSpecialItem(i) ? undefined : getExercise(i.exerciseId)
     return ex ? { ...i, params: { ...defaultParams(ex), ...i.params } } : i
   })
 }
 
 /** Gehört der Schritt noch in ein Training? (Pause oder Übung, die es noch gibt) */
-export const isKnownItem = (item: Pick<TrainingItem, 'exerciseId'>) => isPause(item) || getExercise(item.exerciseId) !== undefined
+export const isKnownItem = (item: Pick<TrainingItem, 'exerciseId'>) => isSpecialItem(item) || getExercise(item.exerciseId) !== undefined
 
 export function getExercise(id: string): ExerciseDef | undefined {
   return EXERCISES.find((e) => e.id === id)
@@ -277,11 +323,17 @@ export function normalizeParams(ex: ExerciseDef, params: ExerciseParams): Exerci
   return ex.legacyParams ? { ...ex.legacyParams, ...params } : params
 }
 
+/** Wird diese Auswahl bei den übrigen gewählten Werten angezeigt? */
+export function paramVisible(p: ParamDef, params: ExerciseParams): boolean {
+  return p.showIf ? p.showIf(params) : true
+}
+
 /** Kurztext der gewählten Optionen, z. B. "Zielfeld 20" oder "T20". */
 export function describeParams(ex: ExerciseDef, rawParams: ExerciseParams): string {
   const params = normalizeParams(ex, rawParams)
   if (ex.formatParams) return ex.formatParams(params)
   return ex.params
+    .filter((p) => paramVisible(p, params))
     .map((p) => {
       const label = p.options.find((o) => o.value === params[p.key])?.label ?? params[p.key]
       if (p.display === 'valueOnly') return label
@@ -297,7 +349,7 @@ export function describeParams(ex: ExerciseDef, rawParams: ExerciseParams): stri
  */
 export function variantKey(ex: ExerciseDef, rawParams: ExerciseParams): string {
   const params = normalizeParams(ex, rawParams)
-  return ex.splitStats ? ex.params.map((p) => params[p.key] ?? '').join('|') : ''
+  return ex.splitStats ? ex.params.map((p) => (paramVisible(p, params) ? (params[p.key] ?? '') : '')).join('|') : ''
 }
 
 /** Auswahl zurück aus dem Statistik-Schlüssel */
@@ -325,6 +377,7 @@ export function describeExercise(ex: ExerciseDef): string {
 
 /** Kennzahl eines Eintrags für die Statistik: bei "ratio" die Quote in %, sonst der Wert */
 export function metricOf(ex: ExerciseDef, r: ResultEntry): number | null {
+  if (ex.result.kind === 'winloss') return r.value * 100
   if (ex.result.kind !== 'ratio') return r.value
   return r.attempts ? (r.value / r.attempts) * 100 : null
 }
@@ -334,6 +387,10 @@ export function metricOf(ex: ExerciseDef, r: ResultEntry): number | null {
  * sonst der Durchschnitt.
  */
 export function aggregate(ex: ExerciseDef, list: ResultEntry[]): number | null {
+  if (ex.result.kind === 'winloss') {
+    const m = mean(list.map((r) => r.value))
+    return m === null ? null : m * 100
+  }
   if (ex.result.kind !== 'ratio') return mean(list.map((r) => r.value))
   const attempts = list.reduce((s, r) => s + (r.attempts ?? 0), 0)
   if (attempts === 0) return null

@@ -26,10 +26,14 @@ import { formatDateTime, formatDuration, formatNumber, formatResult } from '../.
 import { sum } from '../../lib/stats'
 
 function valueFormat(ex: ExerciseDef): (v: number) => string {
-  return ex.result.kind === 'percent' || ex.result.kind === 'ratio' ? (v) => `${formatNumber(v)} %` : (v) => formatNumber(v)
+  return isPercentLike(ex) ? (v) => `${formatNumber(v)} %` : (v) => formatNumber(v)
 }
 
+/** Werte in Prozent (Trefferquote, Quote, Siegquote) */
+const isPercentLike = (ex: ExerciseDef) => ['percent', 'ratio', 'winloss'].includes(ex.result.kind)
+
 function unitLabel(ex: ExerciseDef): string {
+  if (ex.result.kind === 'winloss') return 'Siegquote'
   if (ex.result.kind === 'ratio') return 'Quote'
   if (ex.result.kind === 'number') return 'Erreichte Zahl'
   return ex.result.kind === 'percent' ? 'Trefferquote' : ex.result.kind === 'hits' ? 'Treffer' : 'Punkte'
@@ -40,6 +44,13 @@ function ratioTotals(list: ExerciseResult[]): string {
   const made = sum(list.map((r) => r.value))
   const tried = sum(list.map((r) => r.attempts ?? 0))
   return `${formatNumber(made)} von ${formatNumber(tried)} geschafft`
+}
+
+/** "5 Siege, 3 Niederlagen" */
+function winLossTotals(list: ExerciseResult[]): string {
+  const wins = list.filter((r) => r.value === 1).length
+  const losses = list.length - wins
+  return `${wins} ${wins === 1 ? 'Sieg' : 'Siege'}, ${losses} ${losses === 1 ? 'Niederlage' : 'Niederlagen'}`
 }
 
 /** "3:25 h" */
@@ -80,9 +91,15 @@ export function TrainingStatsPage() {
   const inRangeResults = ofVariant
     .filter((r) => inRange(new Date(r.createdAt).getTime(), bounds))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const isWinLoss = ex.result.kind === 'winloss'
   const withMetric = inRangeResults
     .map((r) => ({ r, v: metricOf(ex, r) }))
     .filter((x): x is { r: ExerciseResult; v: number } => x.v !== null)
+  // Bei gewonnen/verloren zeigt der Verlauf die Siegquote bis zu jedem Spiel.
+  const chartPoints = withMetric.map((x, i) => ({
+    t: new Date(x.r.createdAt).getTime(),
+    v: isWinLoss ? (withMetric.slice(0, i + 1).reduce((s, y) => s + y.v, 0) / (i + 1)) : x.v,
+  }))
   const values = withMetric.map((x) => x.v)
   const avg = aggregate(ex, inRangeResults)
   const latest = withMetric[withMetric.length - 1]
@@ -135,20 +152,26 @@ export function TrainingStatsPage() {
             <div className="tiles">
               <Tile label="Einträge" value={String(inRangeResults.length)} />
               <Tile
-                label={ex.result.kind === 'ratio' ? 'Quote gesamt' : 'Durchschnitt'}
+                label={ex.result.kind === 'ratio' ? 'Quote gesamt' : isWinLoss ? 'Siegquote' : 'Durchschnitt'}
                 value={fmt(avg)}
-                sub={ex.result.kind === 'ratio' ? ratioTotals(inRangeResults) : undefined}
+                sub={
+                  ex.result.kind === 'ratio' ? ratioTotals(inRangeResults) : isWinLoss ? winLossTotals(inRangeResults) : undefined
+                }
               />
-              <Tile label="Bestwert" value={fmt(Math.max(...values))} />
-              <Tile label="Letzter Wert" value={fmt(latest.v)} sub={formatDateTime(latest.r.createdAt)} />
+              {!isWinLoss && <Tile label="Bestwert" value={fmt(Math.max(...values))} />}
+              <Tile
+                label={isWinLoss ? 'Letztes Spiel' : 'Letzter Wert'}
+                value={isWinLoss ? formatResult(ex, latest.r) : fmt(latest.v)}
+                sub={formatDateTime(latest.r.createdAt)}
+              />
             </div>
             <div className="card">
               <h3 className="chart-title">
-                {title}: {unitLabel(ex)} je Eintrag
+                {title}: {isWinLoss ? 'Siegquote im Verlauf' : `${unitLabel(ex)} je Eintrag`}
               </h3>
               <LineChart
                 ariaLabel={`${title}, ${withMetric.length} Einträge, Durchschnitt ${fmt(avg)}`}
-                points={withMetric.map((x) => ({ t: new Date(x.r.createdAt).getTime(), v: x.v }))}
+                points={chartPoints}
                 format={fmt}
                 reference={withMetric.length > 1 ? { value: avg, label: `Ø ${fmt(avg)}` } : undefined}
               />
@@ -337,7 +360,7 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
                       <Delta
                         current={cur}
                         previous={before}
-                        format={g.ex.result.kind === 'percent' || g.ex.result.kind === 'ratio' ? (v) => `${formatNumber(v)} Pkt.` : f}
+                        format={isPercentLike(g.ex) ? (v) => `${formatNumber(v)} Pkt.` : f}
                       />
                     </td>
                   </tr>

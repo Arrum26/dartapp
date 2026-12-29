@@ -5,7 +5,11 @@ export const GAME_TYPES: { value: GameType; label: string }[] = [
   { value: 'liga', label: 'Liga' },
   { value: 'turnier', label: 'Turnier' },
   { value: 'freundschaft', label: 'Freundschaftsspiel' },
+  { value: 'training', label: 'Training' },
 ]
+
+/** Den Spielmodus vom letzten Spiel vorschlagen */
+export const lastMode = (games: Game[]) => [...games].sort((a, b) => b.date.localeCompare(a.date))[0]?.mode ?? '501'
 
 export const gameTypeLabel = (t: GameType) => GAME_TYPES.find((g) => g.value === t)?.label ?? t
 

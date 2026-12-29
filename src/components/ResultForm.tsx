@@ -31,6 +31,27 @@ export function ResultForm({ exercise, params, onSubmit, onCancel, cancelLabel =
   const darts = segmentDarts(exercise, params)
   const fixedAttempts = isRatio ? (exercise.result.fixedAttempts?.(normalizeParams(exercise, params)) ?? null) : null
 
+  if (exercise.result.kind === 'winloss') {
+    return (
+      <div className="stack">
+        <p className="field-label">Ergebnis</p>
+        <div className="winloss">
+          <button type="button" className="btn btn-primary btn-big" onClick={() => onSubmit({ value: 1 })}>
+            Gewonnen
+          </button>
+          <button type="button" className="btn btn-danger btn-big" onClick={() => onSubmit({ value: 0 })}>
+            Verloren
+          </button>
+        </div>
+        <div className="row">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            {cancelLabel}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     const checked = checkValue(exercise, input, resultMax(exercise, params))
