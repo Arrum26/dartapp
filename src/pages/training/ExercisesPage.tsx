@@ -36,7 +36,7 @@ export function ExercisesPage() {
     } catch {
       return
     }
-    toast(`Gespeichert: ${exercise.name}, ${formatResult(exercise, entry)}`)
+    toast(`Gespeichert: ${exercise.name}, ${formatResult(exercise, entry, params)}`)
     setView({ kind: 'list' })
   }
 

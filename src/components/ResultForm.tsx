@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { normalizeParams, SEGMENT_DARTS } from '../data/exercises'
+import { normalizeParams, resultMax, segmentDarts } from '../data/exercises'
 import type { ExerciseDef, ExerciseParams, ResultEntry } from '../data/types'
 import { formatNumber, parseNumber } from '../lib/format'
 
@@ -11,13 +11,13 @@ interface Props {
   cancelLabel?: string
 }
 
-function checkValue(ex: ExerciseDef, input: string): { value: number } | { error: string } {
+function checkValue(ex: ExerciseDef, input: string, max: number | undefined): { value: number } | { error: string } {
   const value = parseNumber(input)
   const r = ex.result
   if (value === null) return { error: 'Bitte eine Zahl eingeben.' }
   if (!r.allowDecimals && !Number.isInteger(value)) return { error: 'Bitte eine ganze Zahl eingeben.' }
   if (value < r.min) return { error: `Der Wert darf nicht kleiner als ${formatNumber(r.min)} sein.` }
-  if (r.max !== undefined && value > r.max) return { error: `Der Wert darf nicht größer als ${formatNumber(r.max)} sein.` }
+  if (max !== undefined && value > max) return { error: `Der Wert darf nicht größer als ${formatNumber(max)} sein.` }
   return { value }
 }
 
@@ -28,11 +28,12 @@ export function ResultForm({ exercise, params, onSubmit, onCancel, cancelLabel =
   const [error, setError] = useState<string | null>(null)
   const allowsNegative = exercise.result.min < 0
   const isRatio = exercise.result.kind === 'ratio'
+  const darts = segmentDarts(exercise, params)
   const fixedAttempts = isRatio ? (exercise.result.fixedAttempts?.(normalizeParams(exercise, params)) ?? null) : null
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    const checked = checkValue(exercise, input)
+    const checked = checkValue(exercise, input, resultMax(exercise, params))
     if ('error' in checked) {
       setError(checked.error)
       return
@@ -76,7 +77,7 @@ export function ResultForm({ exercise, params, onSubmit, onCancel, cancelLabel =
             }}
             aria-invalid={error !== null}
           />
-          {exercise.result.kind === 'hits' && <span className="muted small">von {SEGMENT_DARTS} Darts</span>}
+          {darts !== null && <span className="muted small">von {darts} Darts</span>}
           {fixedAttempts !== null && <span className="muted small">von {fixedAttempts} Versuchen</span>}
         </label>
         {isRatio && fixedAttempts === null && (

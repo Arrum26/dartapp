@@ -29,6 +29,20 @@ function limitRounds(p: ExerciseParams): number | null {
   return p.limit?.startsWith('a') ? Number(p.limit.slice(1)) : null
 }
 
+/** Geworfene Darts, wenn als Umfang Aufnahmen gewählt sind, sonst null */
+function limitDarts(p: ExerciseParams): number | null {
+  const r = limitRounds(p)
+  return r === null ? null : r * 3
+}
+
+/** "20 Aufnahmen" oder "10 min" */
+function limitLabel(p: ExerciseParams): string | null {
+  const r = limitRounds(p)
+  if (r !== null) return `${r} Aufnahmen`
+  const m = limitMinutes(p)
+  return m === null ? null : `${m} min`
+}
+
 const limitSeconds = (p: ExerciseParams) => {
   const m = limitMinutes(p)
   return m === null ? null : m * 60
@@ -103,7 +117,6 @@ export const EXERCISES: ExerciseDef[] = [
     id: 'segment',
     name: 'Segment Übung',
     splitStats: true,
-    note: 'Immer 10 Aufnahmen (30 Darts).',
     params: [
       {
         key: 'ring',
@@ -114,13 +127,52 @@ export const EXERCISES: ExerciseDef[] = [
         ],
       },
       { key: 'segment', label: 'Feld', options: segmentOptions, defaultValue: '20' },
+      {
+        key: 'limit',
+        label: 'Umfang',
+        options: limitOptions([10, 15, 20, 25, 30], [10, 15, 20]),
+        defaultValue: 'a10',
+        display: 'valueOnly',
+        summary: 'Aufnahmen oder Zeit',
+      },
     ],
-    result: { kind: 'hits', label: 'Treffer', min: 0, max: 30 },
+    // Ältere Einträge hatten immer 10 Aufnahmen (30 Darts).
+    legacyParams: { limit: 'a10' },
+    targetSecFromParams: limitSeconds,
+    result: { kind: 'hits', label: 'Treffer', min: 0, maxFromParams: limitDarts },
     validate: (p) =>
       p.ring === 'triple' && p.segment === '25' ? 'Ein Triple-Bull gibt es nicht. Wähle Doppel für das Bullseye.' : null,
     formatParams: (p) => {
-      if (p.segment === '25') return 'Bullseye'
-      return `${p.ring === 'triple' ? 'T' : 'D'}${p.segment}`
+      const field = p.segment === '25' ? 'Bullseye' : `${p.ring === 'triple' ? 'T' : 'D'}${p.segment}`
+      const limit = limitLabel(p)
+      return limit ? `${field}, ${limit}` : field
+    },
+  },
+  {
+    // Bull werfen: Single Bull = 1 Punkt, Doppelbull = 2 Punkte; eingetragen wird die Summe.
+    id: 'bull',
+    name: 'Bull werfen',
+    splitStats: true,
+    note: 'Single Bull zählt 1 Punkt, Doppelbull 2 Punkte. Trage die Summe ein.',
+    params: [
+      {
+        key: 'limit',
+        label: 'Umfang',
+        options: limitOptions([10, 15, 20, 25, 30], [10, 15, 20]),
+        defaultValue: 'a10',
+        display: 'valueOnly',
+        summary: 'Aufnahmen oder Zeit',
+      },
+    ],
+    targetSecFromParams: limitSeconds,
+    result: {
+      kind: 'points',
+      label: 'Punkte',
+      min: 0,
+      maxFromParams: (p) => {
+        const darts = limitDarts(p)
+        return darts === null ? null : darts * 2
+      },
     },
   },
   {
@@ -171,7 +223,16 @@ export const EXERCISES: ExerciseDef[] = [
   },
 ]
 
-export const SEGMENT_DARTS = 30
+/** Höchstwert des Ergebnisses für diese Auswahl; undefined = keine Grenze */
+export function resultMax(ex: ExerciseDef, params: ExerciseParams): number | undefined {
+  if (ex.result.maxFromParams) return ex.result.maxFromParams(normalizeParams(ex, params)) ?? undefined
+  return ex.result.max
+}
+
+/** Geworfene Darts bei der Segment Übung (nur wenn Aufnahmen gewählt sind) */
+export function segmentDarts(ex: ExerciseDef, params: ExerciseParams): number | null {
+  return ex.result.kind === 'hits' ? limitDarts(normalizeParams(ex, params)) : null
+}
 
 /** Kennung für eine Pause im Training (keine Übung, kein Ergebnis) */
 export const PAUSE_ID = 'pause'

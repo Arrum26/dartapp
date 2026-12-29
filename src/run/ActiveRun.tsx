@@ -90,7 +90,7 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
     } catch {
       return // Fehlermeldung kommt aus der Datenschicht, Eingabe bleibt offen
     }
-    toast(`Gespeichert: ${r.exercise.name}, ${formatResult(r.exercise, entry)}`)
+    toast(`Gespeichert: ${r.exercise.name}, ${formatResult(r.exercise, entry, r.params)}`)
     setRun(null)
   }
 

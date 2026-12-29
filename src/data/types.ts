@@ -32,6 +32,8 @@ export interface ResultDef {
    * (z. B. 20 Aufnahmen), wird nur "geschafft" abgefragt.
    */
   fixedAttempts?: (params: ExerciseParams) => number | null
+  /** Höchstwert abhängig von der Auswahl (z. B. Treffer höchstens 3 je Aufnahme); null = keine Grenze */
+  maxFromParams?: (params: ExerciseParams) => number | null
 }
 
 export type ExerciseParams = Record<string, string>
