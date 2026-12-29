@@ -225,14 +225,15 @@ export const EXERCISES: ExerciseDef[] = [
       {
         key: 'rounds',
         label: 'Aufnahmen',
-        options: ['2', '3', '4'].map((v) => ({ value: v, label: v })),
+        options: ['1', '2', '3', '4'].map((v) => ({ value: v, label: v })),
         defaultValue: '3',
         display: 'valueFirst',
       },
     ],
     // Ältere Einträge hatten noch keine Auswahl der Aufnahmen.
     legacyParams: { rounds: '-' },
-    formatParams: (p) => (p.rounds === '-' ? 'ohne Angabe der Aufnahmen' : `${p.rounds} Aufnahmen`),
+    formatParams: (p) =>
+      p.rounds === '-' ? 'ohne Angabe der Aufnahmen' : `${p.rounds} ${p.rounds === '1' ? 'Aufnahme' : 'Aufnahmen'}`,
     result: { kind: 'ratio', label: 'Geschafft', min: 0, max: 999 },
   },
   {
