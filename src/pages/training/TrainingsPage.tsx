@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useToast } from '../../components/Toast'
-import { describeParams, getExercise } from '../../data/exercises'
+import { describeParams, getExercise, isKnownItem, isPause } from '../../data/exercises'
 import { db, newId, nowIso, useTrainingPlans, useTrainingSessions } from '../../data/store'
 import type { TrainingPlan } from '../../data/types'
 import { formatDay } from '../../lib/dates'
@@ -69,20 +69,30 @@ export function TrainingsPage() {
 
       {sorted.map((stored) => {
         // Übungen, die es nicht mehr gibt (z. B. Highscore), werden ausgelassen.
-        const plan = { ...stored, items: stored.items.filter((i) => getExercise(i.exerciseId)) }
+        const plan = { ...stored, items: stored.items.filter(isKnownItem) }
         const minutes = plan.items.reduce((s, i) => s + i.minutes, 0)
+        const exerciseCount = plan.items.filter((i) => !isPause(i)).length
+        const pauseCount = plan.items.length - exerciseCount
         const last = lastDone.get(plan.id)
         return (
           <article key={plan.id} className="card stack-sm">
             <div>
               <h2 className="card-title">{plan.name}</h2>
               <p className="muted small">
-                {plan.items.length} {plan.items.length === 1 ? 'Übung' : 'Übungen'} · {minutes} min
+                {exerciseCount} {exerciseCount === 1 ? 'Übung' : 'Übungen'}
+                {pauseCount > 0 && ` · ${pauseCount} ${pauseCount === 1 ? 'Pause' : 'Pausen'}`} · {minutes} min
                 {last && ` · zuletzt am ${formatDay(last)}`}
               </p>
             </div>
             <ol className="plan-items">
               {plan.items.map((it) => {
+                if (isPause(it)) {
+                  return (
+                    <li key={it.id} className="muted">
+                      Pause · {it.minutes} min
+                    </li>
+                  )
+                }
                 const ex = getExercise(it.exerciseId)
                 const p = ex ? describeParams(ex, it.params) : ''
                 return (
@@ -107,7 +117,7 @@ export function TrainingsPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={plan.items.length === 0}
+                disabled={exerciseCount === 0}
                 onClick={() => startTraining(plan)}
               >
                 Starten

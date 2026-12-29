@@ -1,5 +1,5 @@
 import { mean } from '../lib/stats'
-import type { ExerciseDef, ExerciseParams, ParamOption, ResultEntry } from './types'
+import type { ExerciseDef, ExerciseParams, ParamOption, ResultEntry, TrainingItem } from './types'
 
 function numberOptions(from: number, to: number): ParamOption[] {
   const options: ParamOption[] = []
@@ -124,6 +124,22 @@ export const EXERCISES: ExerciseDef[] = [
     },
   },
   {
+    // 121: Mit 2, 3 oder 4 Aufnahmen pro Zahl von 121 aufwärts checken; eingetragen wird die erreichte Zahl.
+    id: 'onetwentyone',
+    name: '121',
+    splitStats: true,
+    params: [
+      {
+        key: 'rounds',
+        label: 'Aufnahmen',
+        options: ['2', '3', '4'].map((v) => ({ value: v, label: v })),
+        defaultValue: '3',
+        display: 'valueFirst',
+      },
+    ],
+    result: { kind: 'number', label: 'Erreichte Zahl', min: 121, max: 170 },
+  },
+  {
     id: 'checkoutking',
     name: 'Checkout-König',
     params: [],
@@ -156,6 +172,14 @@ export const EXERCISES: ExerciseDef[] = [
 ]
 
 export const SEGMENT_DARTS = 30
+
+/** Kennung für eine Pause im Training (keine Übung, kein Ergebnis) */
+export const PAUSE_ID = 'pause'
+
+export const isPause = (item: Pick<TrainingItem, 'exerciseId'>) => item.exerciseId === PAUSE_ID
+
+/** Gehört der Schritt noch in ein Training? (Pause oder Übung, die es noch gibt) */
+export const isKnownItem = (item: Pick<TrainingItem, 'exerciseId'>) => isPause(item) || getExercise(item.exerciseId) !== undefined
 
 export function getExercise(id: string): ExerciseDef | undefined {
   return EXERCISES.find((e) => e.id === id)

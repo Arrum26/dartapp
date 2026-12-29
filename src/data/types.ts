@@ -1,5 +1,5 @@
 /** Was am Ende einer Übung eingetragen wird. ratio = "geschafft von versucht", z. B. 7 von 12 Checkouts */
-export type ResultKind = 'points' | 'percent' | 'hits' | 'ratio'
+export type ResultKind = 'points' | 'percent' | 'hits' | 'ratio' | 'number'
 
 export interface ParamOption {
   value: string
@@ -80,7 +80,7 @@ export interface ExerciseResult {
 
 export type NewExerciseResult = Omit<ExerciseResult, 'id' | 'createdAt'>
 
-/** Eine Übung innerhalb eines Trainingsplans. */
+/** Eine Übung innerhalb eines Trainingsplans – oder eine Pause (exerciseId "pause"). */
 export interface TrainingItem {
   id: string
   exerciseId: string

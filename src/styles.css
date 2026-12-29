@@ -1189,3 +1189,12 @@ body.run-open {
 .result-pair .input-big {
   max-width: 100%;
 }
+
+/* Pause im Trainingsplan */
+.pause-item {
+  border-style: dashed;
+}
+
+.chip-pause {
+  border-style: dashed;
+}

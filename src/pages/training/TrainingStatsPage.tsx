@@ -31,6 +31,7 @@ function valueFormat(ex: ExerciseDef): (v: number) => string {
 
 function unitLabel(ex: ExerciseDef): string {
   if (ex.result.kind === 'ratio') return 'Quote'
+  if (ex.result.kind === 'number') return 'Erreichte Zahl'
   return ex.result.kind === 'percent' ? 'Trefferquote' : ex.result.kind === 'hits' ? 'Treffer' : 'Punkte'
 }
 

@@ -1,11 +1,16 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ExerciseRunner } from '../components/ExerciseRunner'
 import { useToast } from '../components/Toast'
-import { describeParams, getExercise, normalizeParams } from '../data/exercises'
+import { describeParams, getExercise, isPause, normalizeParams } from '../data/exercises'
 import { db, newId, nowIso } from '../data/store'
-import type { ExerciseDef, ExerciseParams, ExerciseResult, ResultEntry, TrainingPlan } from '../data/types'
+import type { ExerciseDef, ExerciseParams, ExerciseResult, ResultEntry, TrainingItem, TrainingPlan } from '../data/types'
 import { formatDuration, formatResult } from '../lib/format'
-import { unlockAudio } from '../lib/sound'
+import { playAlarm, unlockAudio } from '../lib/sound'
+import { useStopwatch } from '../hooks/useStopwatch'
+import { useWakeLock } from '../hooks/useWakeLock'
+
+/** Anzahl der echten Übungen (ohne Pausen) */
+const countExercises = (items: TrainingItem[]) => items.filter((i) => !isPause(i)).length
 
 type Run =
   | { kind: 'exercise'; exercise: ExerciseDef; params: ExerciseParams }
@@ -101,7 +106,7 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
           endedAt: nowIso(),
           totalSec,
           completedCount: results.length,
-          plannedCount: r.plan.items.length,
+          plannedCount: countExercises(r.plan.items),
           createdAt: nowIso(),
         })
       } catch {
@@ -202,7 +207,9 @@ function TrainingStep({
   const item = run.plan.items[run.index]
   const exercise = getExercise(item.exerciseId)
   const next = run.plan.items[run.index + 1]
-  const nextEx = next ? getExercise(next.exerciseId) : undefined
+  const nextEx = next && !isPause(next) ? getExercise(next.exerciseId) : undefined
+  const exerciseNo = countExercises(run.plan.items.slice(0, run.index + 1))
+  const exerciseTotal = countExercises(run.plan.items)
 
   return (
     <div className="stack">
@@ -220,13 +227,15 @@ function TrainingStep({
           <span key={it.id} className={i < run.index ? 'done' : i === run.index ? 'current' : ''} />
         ))}
       </div>
-      {exercise ? (
+      {isPause(item) ? (
+        <PauseStep key={run.index} minutes={item.minutes} onDone={onSkip} isLast={!next} />
+      ) : exercise ? (
         <ExerciseRunner
           key={run.index}
           exercise={exercise}
           params={item.params}
           targetSec={item.minutes * 60}
-          caption={`Übung ${run.index + 1} von ${run.plan.items.length} · Richtzeit ${item.minutes} min`}
+          caption={`Übung ${exerciseNo} von ${exerciseTotal} · Richtzeit ${item.minutes} min`}
           cancelLabel="Überspringen"
           cancelConfirm="Diese Übung überspringen? Es wird nichts eingetragen."
           onCancel={onSkip}
@@ -240,6 +249,7 @@ function TrainingStep({
           </button>
         </div>
       )}
+      {next && isPause(next) && <p className="muted small">Danach: Pause ({next.minutes} min)</p>}
       {nextEx && (
         <p className="muted small">
           Danach: {nextEx.name}
@@ -247,6 +257,46 @@ function TrainingStep({
         </p>
       )}
     </div>
+  )
+}
+
+/** Pause im Training: Countdown, Signal bei 0, danach weiter mit dem nächsten Schritt. */
+function PauseStep({ minutes, onDone, isLast }: { minutes: number; onDone: () => void; isLast: boolean }) {
+  const { elapsedSec, running, pause, resume } = useStopwatch(true)
+  const total = minutes * 60
+  const remaining = total - elapsedSec
+  const over = remaining <= 0
+  const alarmed = useRef(false)
+  useWakeLock(true)
+
+  useEffect(() => {
+    if (over && !alarmed.current) {
+      alarmed.current = true
+      playAlarm()
+    }
+  }, [over])
+
+  return (
+    <section className="card stack">
+      <header>
+        <p className="muted small">Pause · {minutes} min</p>
+        <h2 className="card-title">Pause</h2>
+      </header>
+      <div className={`timer${over ? ' timer-over' : ''}${running ? '' : ' timer-paused'}`}>
+        <div className="timer-value">{over ? `+${formatDuration(-remaining)}` : formatDuration(remaining)}</div>
+        <div className="timer-sub">{over ? 'Pause vorbei' : running ? 'verbleibend' : 'Angehalten'}</div>
+      </div>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={onDone}>
+          {isLast ? 'Training abschließen' : 'Weiter'}
+        </button>
+        {!over && (
+          <button type="button" className="btn" onClick={running ? pause : resume}>
+            {running ? 'Anhalten' : 'Fortsetzen'}
+          </button>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -273,7 +323,7 @@ function TrainingSummary({
         <div className="tile">
           <div className="tile-label">Übungen</div>
           <div className="tile-value">
-            {run.results.length} von {run.plan.items.length}
+            {run.results.length} von {countExercises(run.plan.items)}
           </div>
         </div>
       </div>
