@@ -1,5 +1,5 @@
 import { SEGMENT_DARTS } from '../data/exercises'
-import type { ExerciseDef } from '../data/types'
+import type { ExerciseDef, ResultEntry } from '../data/types'
 
 /** 75 → "1:15", 3725 → "1:02:05" */
 export function formatDuration(totalSec: number): string {
@@ -30,9 +30,12 @@ export function formatNumber(n: number): string {
   return numberFormat.format(n)
 }
 
-/** Ergebnis mit Einheit, z. B. "412 Punkte", "75 %" oder "12 Treffer (40 %)". */
-export function formatResult(ex: ExerciseDef, value: number): string {
+/** Ergebnis mit Einheit, z. B. "412 Punkte", "75 %", "12 Treffer (40 %)" oder "7 von 12 (58,3 %)". */
+export function formatResult(ex: ExerciseDef, entry: ResultEntry): string {
+  const { value, attempts } = entry
   switch (ex.result.kind) {
+    case 'ratio':
+      return attempts ? `${formatNumber(value)} von ${formatNumber(attempts)} (${formatNumber((value / attempts) * 100)} %)` : formatNumber(value)
     case 'percent':
       return `${formatNumber(value)} %`
     case 'hits':

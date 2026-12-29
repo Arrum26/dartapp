@@ -1,5 +1,5 @@
-/** Was am Ende einer Übung eingetragen wird. */
-export type ResultKind = 'points' | 'percent' | 'hits'
+/** Was am Ende einer Übung eingetragen wird. ratio = "geschafft von versucht", z. B. 7 von 12 Checkouts */
+export type ResultKind = 'points' | 'percent' | 'hits' | 'ratio'
 
 export interface ParamOption {
   value: string
@@ -15,6 +15,8 @@ export interface ParamDef {
   defaultValue?: string
   /** Darstellung im Kurztext: "Zielfeld 20" (Standard), "10 Aufnahmen" oder nur "Doppel". */
   display?: 'labelFirst' | 'valueFirst' | 'valueOnly'
+  /** Text für die Übersicht, z. B. "Aufnahmen oder Zeit" (sonst aus den Optionen gebaut) */
+  summary?: string
 }
 
 export interface ResultDef {
@@ -25,6 +27,11 @@ export interface ResultDef {
   max?: number
   /** Kommazahlen erlaubt (z. B. bei Prozent). */
   allowDecimals?: boolean
+  /**
+   * Nur bei "ratio": steht die Zahl der Versuche durch die Auswahl schon fest
+   * (z. B. 20 Aufnahmen), wird nur "geschafft" abgefragt.
+   */
+  fixedAttempts?: (params: ExerciseParams) => number | null
 }
 
 export type ExerciseParams = Record<string, string>
@@ -42,6 +49,18 @@ export interface ExerciseDef {
   validate?: (params: ExerciseParams) => string | null
   /** Kurze Beschreibung der Auswahl, z. B. "T20". Ohne Angabe wird sie aus den Optionen gebaut. */
   formatParams?: (params: ExerciseParams) => string
+  /** Werte für Auswahlfelder, die ältere Einträge noch nicht hatten */
+  legacyParams?: ExerciseParams
+  /** Zeitvorgabe aus der Auswahl (in Sekunden): Nach Ablauf kommt das Signal. */
+  targetSecFromParams?: (params: ExerciseParams) => number | null
+}
+
+/** Das am Ende einer Übung eingetragene Ergebnis */
+export interface ResultEntry {
+  /** Punkte, Prozent, Treffer bzw. bei "ratio" die Zahl der geschafften */
+  value: number
+  /** nur bei "ratio": Zahl der Versuche */
+  attempts?: number
 }
 
 /** Ein gespeichertes Übungsergebnis. */
@@ -50,10 +69,12 @@ export interface ExerciseResult {
   exerciseId: string
   params: ExerciseParams
   value: number
+  /** nur bei Übungen mit "geschafft von versucht" */
+  attempts?: number
   /** Gemessene Dauer in Sekunden; null, wenn nur das Ergebnis eingetragen wurde. */
   durationSec: number | null
   createdAt: string
-  /** Gehört zu einem gestarteten Training (kommt in einem späteren Schritt). */
+  /** Gehört zu einem gestarteten Training */
   trainingSessionId?: string
 }
 

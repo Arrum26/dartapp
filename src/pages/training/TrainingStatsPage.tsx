@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { BarChart, LineChart } from '../../components/Charts'
 import { Delta, MonthPicker, RangePicker, Tile } from '../../components/StatBits'
-import { EXERCISES, describeParams, getExercise, paramsFromVariant, variantKey } from '../../data/exercises'
+import {
+  EXERCISES,
+  aggregate,
+  describeParams,
+  getExercise,
+  metricOf,
+  paramsFromVariant,
+  variantKey,
+} from '../../data/exercises'
 import { useExerciseResults, useTrainingSessions } from '../../data/store'
 import type { ExerciseDef, ExerciseResult } from '../../data/types'
 import {
@@ -15,14 +23,22 @@ import {
   type DateRange,
 } from '../../lib/dates'
 import { formatDateTime, formatDuration, formatNumber, formatResult } from '../../lib/format'
-import { mean, sum } from '../../lib/stats'
+import { sum } from '../../lib/stats'
 
 function valueFormat(ex: ExerciseDef): (v: number) => string {
-  return ex.result.kind === 'percent' ? (v) => `${formatNumber(v)} %` : (v) => formatNumber(v)
+  return ex.result.kind === 'percent' || ex.result.kind === 'ratio' ? (v) => `${formatNumber(v)} %` : (v) => formatNumber(v)
 }
 
 function unitLabel(ex: ExerciseDef): string {
+  if (ex.result.kind === 'ratio') return 'Quote'
   return ex.result.kind === 'percent' ? 'Trefferquote' : ex.result.kind === 'hits' ? 'Treffer' : 'Punkte'
+}
+
+/** "37 von 52 geschafft" */
+function ratioTotals(list: ExerciseResult[]): string {
+  const made = sum(list.map((r) => r.value))
+  const tried = sum(list.map((r) => r.attempts ?? 0))
+  return `${formatNumber(made)} von ${formatNumber(tried)} geschafft`
 }
 
 /** "3:25 h" */
@@ -63,9 +79,12 @@ export function TrainingStatsPage() {
   const inRangeResults = ofVariant
     .filter((r) => inRange(new Date(r.createdAt).getTime(), bounds))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-  const values = inRangeResults.map((r) => r.value)
-  const avg = mean(values)
-  const latest = inRangeResults[inRangeResults.length - 1]
+  const withMetric = inRangeResults
+    .map((r) => ({ r, v: metricOf(ex, r) }))
+    .filter((x): x is { r: ExerciseResult; v: number } => x.v !== null)
+  const values = withMetric.map((x) => x.v)
+  const avg = aggregate(ex, inRangeResults)
+  const latest = withMetric[withMetric.length - 1]
 
   const title = `${ex.name}${variantName ? ` · ${variantName}` : ''}`
 
@@ -106,7 +125,7 @@ export function TrainingStatsPage() {
           <RangePicker value={range} onChange={setRange} />
         </div>
 
-        {inRangeResults.length === 0 ? (
+        {withMetric.length === 0 || avg === null ? (
           <div className="card">
             <p className="muted">Für {title} gibt es in diesem Zeitraum noch keine Einträge.</p>
           </div>
@@ -114,19 +133,23 @@ export function TrainingStatsPage() {
           <>
             <div className="tiles">
               <Tile label="Einträge" value={String(inRangeResults.length)} />
-              <Tile label="Durchschnitt" value={fmt(avg!)} />
+              <Tile
+                label={ex.result.kind === 'ratio' ? 'Quote gesamt' : 'Durchschnitt'}
+                value={fmt(avg)}
+                sub={ex.result.kind === 'ratio' ? ratioTotals(inRangeResults) : undefined}
+              />
               <Tile label="Bestwert" value={fmt(Math.max(...values))} />
-              <Tile label="Letzter Wert" value={fmt(latest.value)} sub={formatDateTime(latest.createdAt)} />
+              <Tile label="Letzter Wert" value={fmt(latest.v)} sub={formatDateTime(latest.r.createdAt)} />
             </div>
             <div className="card">
               <h3 className="chart-title">
                 {title}: {unitLabel(ex)} je Eintrag
               </h3>
               <LineChart
-                ariaLabel={`${title}, ${inRangeResults.length} Einträge, Durchschnitt ${fmt(avg!)}`}
-                points={inRangeResults.map((r) => ({ t: new Date(r.createdAt).getTime(), v: r.value }))}
+                ariaLabel={`${title}, ${withMetric.length} Einträge, Durchschnitt ${fmt(avg)}`}
+                points={withMetric.map((x) => ({ t: new Date(x.r.createdAt).getTime(), v: x.v }))}
                 format={fmt}
-                reference={inRangeResults.length > 1 ? { value: avg!, label: `Ø ${fmt(avg!)}` } : undefined}
+                reference={withMetric.length > 1 ? { value: avg, label: `Ø ${fmt(avg)}` } : undefined}
               />
             </div>
             <EntriesTable ex={ex} entries={inRangeResults} />
@@ -167,7 +190,7 @@ function EntriesTable({ ex, entries }: { ex: ExerciseDef; entries: ExerciseResul
           {shown.map((r) => (
             <tr key={r.id}>
               <td>{formatDateTime(r.createdAt)}</td>
-              <td className="num">{formatResult(ex, r.value)}</td>
+              <td className="num">{formatResult(ex, r)}</td>
               <td className="num">{r.durationSec !== null ? formatDuration(r.durationSec) : '–'}</td>
             </tr>
           ))}
@@ -203,7 +226,7 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
   const resPrev = results.filter((r) => inMonth(r.createdAt, prev))
 
   // Zeilen: je Übung (und Variante, wo getrennt ausgewertet wird)
-  const groups = new Map<string, { ex: ExerciseDef; variant: string; cur: number[]; prev: number[] }>()
+  const groups = new Map<string, { ex: ExerciseDef; variant: string; cur: ExerciseResult[]; prev: ExerciseResult[] }>()
   for (const [list, which] of [
     [resThis, 'cur'],
     [resPrev, 'prev'],
@@ -215,7 +238,7 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
       const key = `${e.id}#${v}`
       let g = groups.get(key)
       if (!g) groups.set(key, (g = { ex: e, variant: v, cur: [], prev: [] }))
-      g[which].push(r.value)
+      g[which].push(r)
     }
   }
   const rows = [...groups.values()].sort(
@@ -226,13 +249,11 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
   const fmt = valueFormat(ex)
   const months = monthsUntil(month, 12)
   const bars = months.map((m) => {
-    const vals = results
-      .filter(
-        (r) =>
-          r.exerciseId === ex.id && (!ex.splitStats || variantKey(ex, r.params) === variant) && inMonth(r.createdAt, m),
-      )
-      .map((r) => r.value)
-    const avg = mean(vals)
+    const vals = results.filter(
+      (r) =>
+        r.exerciseId === ex.id && (!ex.splitStats || variantKey(ex, r.params) === variant) && inMonth(r.createdAt, m),
+    )
+    const avg = aggregate(ex, vals)
     return {
       key: m,
       label: monthShort(m, m.endsWith('-01')),
@@ -294,8 +315,8 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
             <tbody>
               {rows.map((g) => {
                 const f = valueFormat(g.ex)
-                const cur = mean(g.cur)
-                const before = mean(g.prev)
+                const cur = aggregate(g.ex, g.cur)
+                const before = aggregate(g.ex, g.prev)
                 const v = g.ex.splitStats ? describeParams(g.ex, paramsFromVariant(g.ex, g.variant)) : ''
                 return (
                   <tr key={`${g.ex.id}#${g.variant}`}>
@@ -315,7 +336,7 @@ function MonthlySection({ results, sessions, month, setMonth, maxMonth, ex, vari
                       <Delta
                         current={cur}
                         previous={before}
-                        format={g.ex.result.kind === 'percent' ? (v) => `${formatNumber(v)} Pkt.` : f}
+                        format={g.ex.result.kind === 'percent' || g.ex.result.kind === 'ratio' ? (v) => `${formatNumber(v)} Pkt.` : f}
                       />
                     </td>
                   </tr>

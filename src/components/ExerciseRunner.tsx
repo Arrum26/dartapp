@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeParams } from '../data/exercises'
-import type { ExerciseDef, ExerciseParams } from '../data/types'
+import type { ExerciseDef, ExerciseParams, ResultEntry } from '../data/types'
 import { useStopwatch } from '../hooks/useStopwatch'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { formatDuration } from '../lib/format'
@@ -14,7 +14,7 @@ interface Props {
   targetSec?: number
   /** Zusatzzeile über dem Titel, z. B. "Übung 2 von 5". */
   caption?: string
-  onDone: (value: number, durationSec: number) => void
+  onDone: (entry: ResultEntry, durationSec: number) => void
   onCancel: () => void
   cancelLabel?: string
   cancelConfirm?: string
@@ -92,12 +92,13 @@ export function ExerciseRunner({
       ) : (
         <ResultForm
           exercise={exercise}
+          params={params}
           cancelLabel="Zurück zur Uhr"
           onCancel={() => {
             setPhase('running')
             resume()
           }}
-          onSubmit={(value) => onDone(value, elapsedSec)}
+          onSubmit={(entry) => onDone(entry, elapsedSec)}
         />
       )}
     </section>

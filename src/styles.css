@@ -1178,3 +1178,14 @@ body.run-open {
     bottom: calc(var(--nav-height) + 16px + env(safe-area-inset-bottom));
   }
 }
+
+/* Zwei Ergebnisfelder nebeneinander: geschafft / versucht */
+.result-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 160px));
+  gap: 14px;
+}
+
+.result-pair .input-big {
+  max-width: 100%;
+}

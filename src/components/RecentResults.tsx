@@ -30,7 +30,7 @@ export function RecentResults({ limit = 15 }: { limit?: number }) {
                 {r.trainingSessionId && ' · im Training'}
               </div>
             </div>
-            <div className="list-value">{formatResult(ex, r.value)}</div>
+            <div className="list-value">{formatResult(ex, r)}</div>
             <button
               type="button"
               className="icon-btn"

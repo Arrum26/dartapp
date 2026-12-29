@@ -27,7 +27,10 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
   const toast = useToast()
   const [draft, setDraft] = useState<Draft>(() => ({
     name: existing?.name ?? '',
-    items: (existing?.items ?? []).map((i) => ({ ...i, minutes: String(i.minutes) })),
+    // Übungen, die es nicht mehr gibt (z. B. Highscore), fallen beim Bearbeiten weg.
+    items: (existing?.items ?? [])
+      .filter((i) => getExercise(i.exerciseId))
+      .map((i) => ({ ...i, minutes: String(i.minutes) })),
   }))
   const [errors, setErrors] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
@@ -50,7 +53,15 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
     const ex = getExercise(exerciseId)!
     setDraft((d) => ({
       ...d,
-      items: [...d.items, { id: newId(), exerciseId, params: defaultParams(ex), minutes: '10' }],
+      items: [
+        ...d.items,
+        {
+          id: newId(),
+          exerciseId,
+          params: defaultParams(ex),
+          minutes: String((ex.targetSecFromParams?.(defaultParams(ex)) ?? 600) / 60),
+        },
+      ],
     }))
   }
 
@@ -162,7 +173,15 @@ function EditorForm({ existing }: { existing?: TrainingPlan }) {
               </div>
             </div>
             {ex.params.length > 0 && (
-              <ParamPicker exercise={ex} value={it.params} onChange={(params) => updateItem(i, { params })} />
+              <ParamPicker
+                exercise={ex}
+                value={it.params}
+                onChange={(params) => {
+                  // Ist als Umfang eine Zeit gewählt, wird sie zur Richtzeit.
+                  const sec = ex.targetSecFromParams?.(params) ?? null
+                  updateItem(i, sec !== null ? { params, minutes: String(sec / 60) } : { params })
+                }}
+              />
             )}
             {ex.validate?.(it.params) && <p className="error">{ex.validate(it.params)}</p>}
             <label className="field field-inline">

@@ -5,7 +5,7 @@ import { ResultForm } from '../../components/ResultForm'
 import { useToast } from '../../components/Toast'
 import { EXERCISES, defaultParams, describeExercise, describeParams } from '../../data/exercises'
 import { db, newId, nowIso } from '../../data/store'
-import type { ExerciseDef, ExerciseParams } from '../../data/types'
+import type { ExerciseDef, ExerciseParams, ResultEntry } from '../../data/types'
 import { formatResult } from '../../lib/format'
 import { useActiveRun } from '../../run/ActiveRun'
 
@@ -23,20 +23,20 @@ export function ExercisesPage() {
   const toast = useToast()
   const { startExercise } = useActiveRun()
 
-  async function saveQuick(exercise: ExerciseDef, params: ExerciseParams, value: number) {
+  async function saveQuick(exercise: ExerciseDef, params: ExerciseParams, entry: ResultEntry) {
     try {
       await db.exerciseResults.put({
         id: newId(),
         createdAt: nowIso(),
         exerciseId: exercise.id,
         params,
-        value,
+        ...entry,
         durationSec: null,
       })
     } catch {
       return
     }
-    toast(`Gespeichert: ${exercise.name}, ${formatResult(exercise, value)}`)
+    toast(`Gespeichert: ${exercise.name}, ${formatResult(exercise, entry)}`)
     setView({ kind: 'list' })
   }
 
@@ -69,9 +69,10 @@ export function ExercisesPage() {
         </header>
         <ResultForm
           exercise={view.exercise}
+          params={view.params}
           cancelLabel="Zurück"
           onCancel={() => setView({ ...view, kind: 'setup' })}
-          onSubmit={(value) => void saveQuick(view.exercise, view.params, value)}
+          onSubmit={(entry) => void saveQuick(view.exercise, view.params, entry)}
         />
       </section>
     )

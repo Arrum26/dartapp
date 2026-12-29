@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { ExerciseRunner } from '../components/ExerciseRunner'
 import { useToast } from '../components/Toast'
-import { describeParams, getExercise } from '../data/exercises'
+import { describeParams, getExercise, normalizeParams } from '../data/exercises'
 import { db, newId, nowIso } from '../data/store'
-import type { ExerciseDef, ExerciseParams, ExerciseResult, TrainingPlan } from '../data/types'
+import type { ExerciseDef, ExerciseParams, ExerciseResult, ResultEntry, TrainingPlan } from '../data/types'
 import { formatDuration, formatResult } from '../lib/format'
 import { unlockAudio } from '../lib/sound'
 
@@ -72,20 +72,20 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
     },
   }
 
-  async function saveExercise(r: Extract<Run, { kind: 'exercise' }>, value: number, durationSec: number) {
+  async function saveExercise(r: Extract<Run, { kind: 'exercise' }>, entry: ResultEntry, durationSec: number) {
     try {
       await db.exerciseResults.put({
         id: newId(),
         createdAt: nowIso(),
         exerciseId: r.exercise.id,
         params: r.params,
-        value,
+        ...entry,
         durationSec,
       })
     } catch {
       return // Fehlermeldung kommt aus der Datenschicht, Eingabe bleibt offen
     }
-    toast(`Gespeichert: ${r.exercise.name}, ${formatResult(r.exercise, value)}`)
+    toast(`Gespeichert: ${r.exercise.name}, ${formatResult(r.exercise, entry)}`)
     setRun(null)
   }
 
@@ -111,14 +111,14 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
     setRun({ ...r, results, finished: { totalSec } })
   }
 
-  async function saveTrainingStep(r: Extract<Run, { kind: 'training' }>, value: number, durationSec: number) {
+  async function saveTrainingStep(r: Extract<Run, { kind: 'training' }>, entry: ResultEntry, durationSec: number) {
     const item = r.plan.items[r.index]
     const result: ExerciseResult = {
       id: newId(),
       createdAt: nowIso(),
       exerciseId: item.exerciseId,
       params: item.params,
-      value,
+      ...entry,
       durationSec,
       trainingSessionId: r.sessionId,
     }
@@ -147,14 +147,15 @@ export function ActiveRunProvider({ children }: { children: ReactNode }) {
               <ExerciseRunner
                 exercise={run.exercise}
                 params={run.params}
+                targetSec={run.exercise.targetSecFromParams?.(normalizeParams(run.exercise, run.params)) ?? undefined}
                 onCancel={() => setRun(null)}
-                onDone={(value, sec) => void saveExercise(run, value, sec)}
+                onDone={(entry, sec) => void saveExercise(run, entry, sec)}
               />
             )}
             {run.kind === 'training' && !run.finished && (
               <TrainingStep
                 run={run}
-                onDone={(value, sec) => void saveTrainingStep(run, value, sec)}
+                onDone={(entry, sec) => void saveTrainingStep(run, entry, sec)}
                 onSkip={() => skipStep(run)}
                 onStop={() => {
                   const msg = run.results.length
@@ -193,7 +194,7 @@ function TrainingStep({
   onStop,
 }: {
   run: Extract<Run, { kind: 'training' }>
-  onDone: (value: number, sec: number) => void
+  onDone: (entry: ResultEntry, sec: number) => void
   onSkip: () => void
   onStop: () => void
 }) {
@@ -291,7 +292,7 @@ function TrainingSummary({
                   </div>
                   {r.durationSec !== null && <div className="muted small">Dauer {formatDuration(r.durationSec)}</div>}
                 </div>
-                <div className="list-value">{formatResult(ex, r.value)}</div>
+                <div className="list-value">{formatResult(ex, r)}</div>
               </li>
             )
           })}

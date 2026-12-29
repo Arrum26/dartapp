@@ -67,7 +67,9 @@ export function TrainingsPage() {
         </div>
       )}
 
-      {sorted.map((plan) => {
+      {sorted.map((stored) => {
+        // Übungen, die es nicht mehr gibt (z. B. Highscore), werden ausgelassen.
+        const plan = { ...stored, items: stored.items.filter((i) => getExercise(i.exerciseId)) }
         const minutes = plan.items.reduce((s, i) => s + i.minutes, 0)
         const last = lastDone.get(plan.id)
         return (
@@ -85,7 +87,7 @@ export function TrainingsPage() {
                 const p = ex ? describeParams(ex, it.params) : ''
                 return (
                   <li key={it.id}>
-                    {ex?.name ?? 'Unbekannte Übung'}
+                    {ex?.name}
                     {p && <span className="muted"> · {p}</span>}
                     <span className="muted"> · {it.minutes} min</span>
                   </li>
@@ -93,7 +95,7 @@ export function TrainingsPage() {
               })}
             </ol>
             <div className="row">
-              <button type="button" className="btn btn-ghost" onClick={() => void remove(plan)}>
+              <button type="button" className="btn btn-ghost" onClick={() => void remove(stored)}>
                 Löschen
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => void copy(plan)}>

@@ -1,4 +1,5 @@
-import type { ExerciseDef, ExerciseParams, ParamOption } from './types'
+import { mean } from '../lib/stats'
+import type { ExerciseDef, ExerciseParams, ParamOption, ResultEntry } from './types'
 
 function numberOptions(from: number, to: number): ParamOption[] {
   const options: ParamOption[] = []
@@ -8,19 +9,52 @@ function numberOptions(from: number, to: number): ParamOption[] {
 
 const segmentOptions: ParamOption[] = [...numberOptions(1, 20), { value: '25', label: 'Bull' }]
 
+/**
+ * Umfang einer Übung: entweder eine Zahl von Aufnahmen ("a20") oder eine Zeit in Minuten ("t10").
+ */
+function limitOptions(rounds: number[], minutes: number[]): ParamOption[] {
+  return [
+    ...rounds.map((n) => ({ value: `a${n}`, label: `${n} Aufnahmen` })),
+    ...minutes.map((m) => ({ value: `t${m}`, label: `${m} min` })),
+  ]
+}
+
+/** Minuten, wenn als Umfang eine Zeit gewählt ist, sonst null */
+function limitMinutes(p: ExerciseParams): number | null {
+  return p.limit?.startsWith('t') ? Number(p.limit.slice(1)) : null
+}
+
+/** Aufnahmen, wenn als Umfang eine Zahl von Aufnahmen gewählt ist, sonst null */
+function limitRounds(p: ExerciseParams): number | null {
+  return p.limit?.startsWith('a') ? Number(p.limit.slice(1)) : null
+}
+
+const limitSeconds = (p: ExerciseParams) => {
+  const m = limitMinutes(p)
+  return m === null ? null : m * 60
+}
+
 export const EXERCISES: ExerciseDef[] = [
   {
+    // Die Kennung "scoring20" bleibt, damit ältere Einträge (früher "Scoring 20 Aufnahmen") dazugehören.
     id: 'scoring20',
-    name: 'Scoring 20 Aufnahmen',
+    name: 'Power-Scoring',
     splitStats: true,
-    params: [{ key: 'target', label: 'Zielfeld', options: numberOptions(15, 20), defaultValue: '20' }],
-    result: { kind: 'points', label: 'Punktzahl', min: 0, max: 3600 },
-  },
-  {
-    id: 'highscore',
-    name: 'Highscore',
-    params: [{ key: 'rounds', label: 'Aufnahmen', options: numberOptions(7, 20), defaultValue: '10', display: 'valueFirst' }],
-    result: { kind: 'points', label: 'Punktzahl', min: 0, max: 3600 },
+    params: [
+      { key: 'target', label: 'Zielfeld', options: numberOptions(15, 20), defaultValue: '20' },
+      {
+        key: 'limit',
+        label: 'Umfang',
+        options: limitOptions([10, 15, 20, 25, 30], [5, 10, 15, 20]),
+        defaultValue: 'a20',
+        display: 'valueOnly',
+        summary: 'Aufnahmen oder Zeit',
+      },
+    ],
+    // Früher waren es immer 20 Aufnahmen.
+    legacyParams: { limit: 'a20' },
+    targetSecFromParams: limitSeconds,
+    result: { kind: 'points', label: 'Punktzahl', min: 0, max: 10000 },
   },
   {
     id: 'halveit',
@@ -89,6 +123,36 @@ export const EXERCISES: ExerciseDef[] = [
       return `${p.ring === 'triple' ? 'T' : 'D'}${p.segment}`
     },
   },
+  {
+    id: 'checkoutking',
+    name: 'Checkout-König',
+    params: [],
+    result: { kind: 'ratio', label: 'Geschafft', min: 0, max: 999 },
+  },
+  {
+    id: 'standardfinish',
+    name: 'Standard Finishing',
+    splitStats: true,
+    params: [
+      {
+        key: 'target',
+        label: 'Finish',
+        options: ['40', '36', '32', '50'].map((v) => ({ value: v, label: v })),
+        summary: 'Finish 40, 36, 32 oder 50',
+      },
+      {
+        key: 'limit',
+        label: 'Umfang',
+        options: limitOptions([10, 20, 30], [5, 10, 15]),
+        defaultValue: 'a10',
+        display: 'valueOnly',
+        summary: 'Aufnahmen oder Zeit',
+      },
+    ],
+    targetSecFromParams: limitSeconds,
+    // Bei Aufnahmen stehen die Versuche fest, bei Zeit trägt man sie selbst ein.
+    result: { kind: 'ratio', label: 'Geschafft', min: 0, max: 999, fixedAttempts: limitRounds },
+  },
 ]
 
 export const SEGMENT_DARTS = 30
@@ -103,8 +167,14 @@ export function defaultParams(ex: ExerciseDef): ExerciseParams {
   return params
 }
 
+/** Auswahl eines Eintrags, ergänzt um Werte, die ältere Einträge noch nicht hatten */
+export function normalizeParams(ex: ExerciseDef, params: ExerciseParams): ExerciseParams {
+  return ex.legacyParams ? { ...ex.legacyParams, ...params } : params
+}
+
 /** Kurztext der gewählten Optionen, z. B. "Zielfeld 20" oder "T20". */
-export function describeParams(ex: ExerciseDef, params: ExerciseParams): string {
+export function describeParams(ex: ExerciseDef, rawParams: ExerciseParams): string {
+  const params = normalizeParams(ex, rawParams)
   if (ex.formatParams) return ex.formatParams(params)
   return ex.params
     .map((p) => {
@@ -120,7 +190,8 @@ export function describeParams(ex: ExerciseDef, params: ExerciseParams): string 
  * Schlüssel für die Statistik: Bei getrennt ausgewerteten Übungen die Auswahl
  * (z. B. "double|16"), sonst leer, damit alle Varianten zusammenzählen.
  */
-export function variantKey(ex: ExerciseDef, params: ExerciseParams): string {
+export function variantKey(ex: ExerciseDef, rawParams: ExerciseParams): string {
+  const params = normalizeParams(ex, rawParams)
   return ex.splitStats ? ex.params.map((p) => params[p.key] ?? '').join('|') : ''
 }
 
@@ -137,11 +208,29 @@ export function describeExercise(ex: ExerciseDef): string {
   const before = ex.params.length
     ? ex.params
         .map((p) => {
+          if (p.summary) return p.summary
           const first = p.options[0].label
           const last = p.options[p.options.length - 1].label
           return p.options.length > 3 ? `${p.label} ${first}–${last}` : p.options.map((o) => o.label).join('/')
         })
         .join(' · ')
     : 'Keine Auswahl'
-  return `${before} → ${ex.result.label}`
+  return `${before} → ${ex.result.kind === 'ratio' ? 'geschafft / versucht' : ex.result.label}`
+}
+
+/** Kennzahl eines Eintrags für die Statistik: bei "ratio" die Quote in %, sonst der Wert */
+export function metricOf(ex: ExerciseDef, r: ResultEntry): number | null {
+  if (ex.result.kind !== 'ratio') return r.value
+  return r.attempts ? (r.value / r.attempts) * 100 : null
+}
+
+/**
+ * Zusammenfassung mehrerer Einträge: bei "ratio" alle geschafften durch alle Versuche,
+ * sonst der Durchschnitt.
+ */
+export function aggregate(ex: ExerciseDef, list: ResultEntry[]): number | null {
+  if (ex.result.kind !== 'ratio') return mean(list.map((r) => r.value))
+  const attempts = list.reduce((s, r) => s + (r.attempts ?? 0), 0)
+  if (attempts === 0) return null
+  return (list.reduce((s, r) => s + r.value, 0) / attempts) * 100
 }
