@@ -155,3 +155,17 @@ export interface Game {
   /** Im Rahmen eines Trainings eingetragen */
   trainingSessionId?: string
 }
+
+/** Art eines Eintrags in der Jahresübersicht */
+export type YearEntryKind = 'score180' | 'score162' | 'highFinish' | 'shortLeg'
+
+/** Ein Eintrag in der Jahresübersicht: Highscore, Highfinish oder Shortleg */
+export interface YearEntry {
+  id: string
+  kind: YearEntryKind
+  /** Datum im Format JJJJ-MM-TT */
+  date: string
+  /** Highscores: Anzahl; Highfinish: das Finish; Shortleg: benötigte Darts */
+  value: number
+  createdAt: string
+}

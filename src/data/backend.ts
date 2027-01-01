@@ -4,7 +4,7 @@
  * - Supabase, damit PC und Handy dieselben Daten sehen
  */
 
-export type CollectionName = 'exerciseResults' | 'trainingPlans' | 'trainingSessions' | 'opponents' | 'games'
+export type CollectionName = 'exerciseResults' | 'trainingPlans' | 'trainingSessions' | 'opponents' | 'games' | 'yearEntries'
 
 export const COLLECTIONS: CollectionName[] = [
   'exerciseResults',
@@ -12,6 +12,7 @@ export const COLLECTIONS: CollectionName[] = [
   'trainingSessions',
   'opponents',
   'games',
+  'yearEntries',
 ]
 
 export interface Rec {

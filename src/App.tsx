@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { CalendarIcon, GearIcon, TargetIcon, TrophyIcon } from './components/Icons'
+import { CalendarIcon, ChartIcon, GearIcon, TargetIcon, TrophyIcon } from './components/Icons'
 import { CalendarPage } from './pages/CalendarPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { GameFormPage } from './pages/games/GameForm'
@@ -10,11 +10,14 @@ import { ExercisesPage } from './pages/training/ExercisesPage'
 import { TrainingEditor } from './pages/training/TrainingEditor'
 import { TrainingStatsPage } from './pages/training/TrainingStatsPage'
 import { TrainingsPage } from './pages/training/TrainingsPage'
+import { YearEntriesPage } from './pages/year/YearEntriesPage'
+import { YearStatsPage } from './pages/year/YearStatsPage'
 
 const MAIN_TABS: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/kalender', label: 'Kalender', icon: <CalendarIcon /> },
   { to: '/training', label: 'Training', icon: <TargetIcon /> },
   { to: '/spiele', label: 'Spiele', icon: <TrophyIcon /> },
+  { to: '/jahr', label: 'Jahresübersicht', icon: <ChartIcon /> },
 ]
 
 function navClass({ isActive }: { isActive: boolean }) {
@@ -132,6 +135,22 @@ export default function App() {
           <Route path="liste/neu" element={<GameFormPage />} />
           <Route path="liste/:gameId" element={<GameFormPage />} />
           <Route path="statistik" element={<GameStatsPage />} />
+        </Route>
+        <Route
+          path="jahr"
+          element={
+            <SubTabs
+              title="Jahresübersicht"
+              tabs={[
+                { to: 'eintragungen', label: 'Eintragungen' },
+                { to: 'statistik', label: 'Statistiken' },
+              ]}
+            />
+          }
+        >
+          <Route index element={<Navigate to="eintragungen" replace />} />
+          <Route path="eintragungen" element={<YearEntriesPage />} />
+          <Route path="statistik" element={<YearStatsPage />} />
         </Route>
         <Route
           path="einstellungen"

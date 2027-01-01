@@ -8,7 +8,7 @@ import {
   type Rec,
 } from './backend'
 import { config, getAppKey, supabaseConfigured } from './config'
-import type { ExerciseResult, Game, Opponent, TrainingPlan, TrainingSession } from './types'
+import type { ExerciseResult, Game, Opponent, TrainingPlan, TrainingSession, YearEntry } from './types'
 
 /*
  * Zentrale Datenschicht: Zwischenspeicher pro Sammlung, Benachrichtigung der
@@ -142,6 +142,7 @@ export const db = {
   trainingSessions: collection<TrainingSession>('trainingSessions'),
   opponents: collection<Opponent>('opponents'),
   games: collection<Game>('games'),
+  yearEntries: collection<YearEntry>('yearEntries'),
 }
 
 export const useExerciseResults = () => useCollection<ExerciseResult>('exerciseResults')
@@ -149,6 +150,7 @@ export const useTrainingPlans = () => useCollection<TrainingPlan>('trainingPlans
 export const useTrainingSessions = () => useCollection<TrainingSession>('trainingSessions')
 export const useOpponents = () => useCollection<Opponent>('opponents')
 export const useGames = () => useCollection<Game>('games')
+export const useYearEntries = () => useCollection<YearEntry>('yearEntries')
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
