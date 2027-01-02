@@ -1,9 +1,15 @@
-import { config } from '../data/config'
+import { config, getAppKey, supabaseConfigured } from '../data/config'
 
 /*
- * Google Kalender direkt aus dem Browser:
- * Anmeldung über Google Identity Services (Zugriffstoken, ca. 1 Stunde gültig),
- * danach Aufrufe an die Calendar-API. Es läuft kein eigener Server.
+ * Google Kalender direkt aus dem Browser.
+ *
+ * Dauerhafte Verbindung: Die App holt sich bei Google einmal eine Erlaubnis
+ * (Anmeldung mit Weiterleitung). Die Supabase-Funktion "google-auth" bewahrt die
+ * dauerhafte Erlaubnis auf und gibt bei Bedarf ein frisches Zugriffstoken
+ * (ca. 1 Stunde gültig). So bleibt die Verbindung auf allen Geräten bestehen.
+ *
+ * Rückfall, solange die Funktion nicht eingerichtet ist: Anmeldung über Google
+ * Identity Services im Fenster, gültig etwa eine Stunde.
  */
 
 const SCOPES = [
@@ -13,6 +19,9 @@ const SCOPES = [
 
 const TOKEN_KEY = 'oche.googleToken'
 const CALENDAR_KEY = 'oche.calendarId'
+const STATE_KEY = 'oche.googleState'
+const RETURN_KEY = 'oche.googleReturn'
+const SERVER_KEY = 'oche.googleServer'
 const API = 'https://www.googleapis.com/calendar/v3'
 
 interface TokenResponse {
@@ -50,7 +59,7 @@ export class NeedsAuthError extends Error {
   }
 }
 
-/* ---------- Token ---------- */
+/* ---------- Zugriffstoken (kurzlebig, pro Gerät zwischengespeichert) ---------- */
 
 function readToken(): string | null {
   try {
@@ -63,8 +72,99 @@ function readToken(): string | null {
   }
 }
 
+function saveToken(token: string, expiresIn: number | undefined): void {
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + (expiresIn ?? 3600) * 1000 }))
+}
+
 export function hasValidToken(): boolean {
   return readToken() !== null
+}
+
+/** true, wenn die Verbindung über Supabase dauerhaft läuft (zuletzt so verbunden) */
+export function usesServerLink(): boolean {
+  return localStorage.getItem(SERVER_KEY) === '1'
+}
+
+/* ---------- Supabase-Funktion "google-auth" ---------- */
+
+type ServerResult<T> = { kind: 'ok'; data: T } | { kind: 'unavailable' } | { kind: 'not_connected' }
+
+function serverPossible(): boolean {
+  return supabaseConfigured && getAppKey() !== null && config.googleClientId !== null
+}
+
+/** Die App könnte verbunden sein (gültiges Token oder dauerhafte Verbindung über Supabase). */
+export function mightBeConnected(): boolean {
+  return hasValidToken() || serverPossible()
+}
+
+async function callServer<T>(action: string, extra: Record<string, unknown> = {}): Promise<ServerResult<T>> {
+  if (!serverPossible()) return { kind: 'unavailable' }
+  const key = config.supabaseAnonKey!
+  const headers: Record<string, string> = { apikey: key, 'x-app-key': getAppKey()!, 'Content-Type': 'application/json' }
+  if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`
+  let res: Response
+  try {
+    res = await fetch(`${config.supabaseUrl}/functions/v1/google-auth`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action, ...extra }),
+    })
+  } catch {
+    // offline, Projekt pausiert oder Funktion noch nicht eingerichtet
+    return { kind: 'unavailable' }
+  }
+  if (res.status === 404) return { kind: 'unavailable' }
+  let body: Record<string, unknown> = {}
+  try {
+    body = (await res.json()) as Record<string, unknown>
+  } catch {
+    // keine Details
+  }
+  if (res.ok) return { kind: 'ok', data: body as T }
+  if (body.error === 'not_connected') return { kind: 'not_connected' }
+  if (body.error === 'app_key') throw new Error('Supabase hat den Zugriff abgelehnt. Stimmt der App-Schlüssel?')
+  const msg = typeof body.message === 'string' ? body.message : `Fehler ${res.status}`
+  throw new Error(`Google-Verbindung: ${msg}`)
+}
+
+let inflight: Promise<string> | null = null
+
+/** Gibt ein gültiges Zugriffstoken, notfalls frisch über Supabase geholt. */
+async function getAccessToken(): Promise<string> {
+  const cached = readToken()
+  if (cached) return cached
+  if (!inflight) {
+    inflight = (async () => {
+      const r = await callServer<{ access_token: string; expires_in?: number }>('token')
+      if (r.kind !== 'ok') {
+        if (r.kind === 'not_connected') localStorage.removeItem(SERVER_KEY)
+        throw new NeedsAuthError()
+      }
+      saveToken(r.data.access_token, r.data.expires_in)
+      localStorage.setItem(SERVER_KEY, '1')
+      return r.data.access_token
+    })().finally(() => {
+      inflight = null
+    })
+  }
+  return inflight
+}
+
+/** Prüft, ob die Verbindung steht (holt dafür notfalls ein Token). */
+export async function checkGoogleConnection(): Promise<boolean> {
+  try {
+    await getAccessToken()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/* ---------- Verbinden ---------- */
+
+function redirectUri(): string {
+  return location.origin + location.pathname.replace(/index\.html$/, '')
 }
 
 let gisPromise: Promise<void> | null = null
@@ -87,9 +187,8 @@ function loadGis(): Promise<void> {
   return gisPromise
 }
 
-/** Öffnet die Google-Anmeldung (muss durch einen Klick ausgelöst werden). */
-export async function connectGoogle(): Promise<void> {
-  if (!config.googleClientId) throw new Error('Google ist in dieser Version nicht eingerichtet.')
+/** Rückfall: Anmeldung im Fenster, gültig etwa eine Stunde. */
+async function connectWithPopup(): Promise<void> {
   await loadGis()
   await new Promise<void>((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
@@ -100,10 +199,8 @@ export async function connectGoogle(): Promise<void> {
           reject(new Error(r.error_description ?? 'Die Anmeldung bei Google hat nicht geklappt.'))
           return
         }
-        localStorage.setItem(
-          TOKEN_KEY,
-          JSON.stringify({ token: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 }),
-        )
+        saveToken(r.access_token, r.expires_in)
+        localStorage.removeItem(SERVER_KEY)
         resolve()
       },
       error_callback: (e) =>
@@ -113,10 +210,92 @@ export async function connectGoogle(): Promise<void> {
   })
 }
 
-export function disconnectGoogle(): void {
+/**
+ * Verbindet mit Google (muss durch einen Klick ausgelöst werden).
+ * 'redirect': Die Seite wechselt gleich zu Google und kommt danach zurück.
+ * 'done': Die Verbindung steht schon.
+ */
+export async function connectGoogle(): Promise<'redirect' | 'done'> {
+  if (!config.googleClientId) throw new Error('Google ist in dieser Version nicht eingerichtet.')
+  const status = await callServer<{ connected: boolean }>('status')
+  if (status.kind === 'ok') {
+    // Schon auf einem anderen Gerät verbunden? Dann reicht ein frisches Token.
+    if (status.data.connected && (await checkGoogleConnection())) return 'done'
+    const state = crypto.randomUUID()
+    localStorage.setItem(STATE_KEY, state)
+    localStorage.setItem(RETURN_KEY, location.hash || '#/kalender')
+    const params = new URLSearchParams({
+      client_id: config.googleClientId,
+      redirect_uri: redirectUri(),
+      response_type: 'code',
+      scope: SCOPES,
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
+      state,
+    })
+    location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params}`)
+    return 'redirect'
+  }
+  await connectWithPopup()
+  return 'done'
+}
+
+/* ---------- Rückkehr von Google nach der Anmeldung ---------- */
+
+let pendingRedirect: Promise<void> | null = null
+
+/**
+ * Beim Start der App aufrufen (vor dem ersten Zeichnen): Kommt die Seite gerade
+ * von Google zurück, wird die Adresse aufgeräumt und die Erlaubnis bei Supabase
+ * hinterlegt. Das Ergebnis holt sich der Kalender mit googleRedirectResult().
+ */
+export function handleGoogleRedirect(): void {
+  const q = new URLSearchParams(location.search)
+  const code = q.get('code')
+  const error = q.get('error')
+  if (!code && !error) return
+  const state = q.get('state')
+  const expected = localStorage.getItem(STATE_KEY)
+  const back = localStorage.getItem(RETURN_KEY) ?? '#/kalender'
+  localStorage.removeItem(STATE_KEY)
+  localStorage.removeItem(RETURN_KEY)
+  const uri = redirectUri()
+  history.replaceState(null, '', location.pathname + back)
+
+  if (error) {
+    pendingRedirect = Promise.reject(
+      new Error(error === 'access_denied' ? 'Du hast den Zugriff bei Google abgelehnt.' : `Google-Anmeldung abgebrochen (${error}).`),
+    )
+  } else if (!state || state !== expected) {
+    pendingRedirect = Promise.reject(new Error('Die Google-Anmeldung konnte nicht zugeordnet werden. Bitte noch einmal verbinden.'))
+  } else {
+    pendingRedirect = (async () => {
+      const r = await callServer<{ access_token: string; expires_in?: number }>('exchange', { code, redirectUri: uri })
+      if (r.kind !== 'ok') throw new Error('Supabase ist gerade nicht erreichbar. Bitte noch einmal verbinden.')
+      saveToken(r.data.access_token, r.data.expires_in)
+      localStorage.setItem(SERVER_KEY, '1')
+    })()
+  }
+  pendingRedirect.catch(() => undefined)
+}
+
+/** Ergebnis der Rückkehr von Google, falls die App gerade von dort kommt. */
+export function googleRedirectResult(): Promise<void> | null {
+  return pendingRedirect
+}
+
+export function clearGoogleRedirect(): void {
+  pendingRedirect = null
+}
+
+/** Trennt die Verbindung (bei dauerhafter Verbindung für alle Geräte). */
+export async function disconnectGoogle(): Promise<void> {
   const token = readToken()
   localStorage.removeItem(TOKEN_KEY)
-  if (token) window.google?.accounts.oauth2.revoke(token)
+  localStorage.removeItem(SERVER_KEY)
+  const r = await callServer('disconnect')
+  if (r.kind === 'unavailable' && token) window.google?.accounts.oauth2.revoke(token)
 }
 
 export function getCalendarId(): string {
@@ -127,9 +306,8 @@ export function setCalendarId(id: string): void {
   localStorage.setItem(CALENDAR_KEY, id)
 }
 
-async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = readToken()
-  if (!token) throw new NeedsAuthError()
+async function api<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+  const token = await getAccessToken()
   let res: Response
   try {
     res = await fetch(API + path, {
@@ -141,6 +319,8 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (res.status === 401) {
     localStorage.removeItem(TOKEN_KEY)
+    // Bei dauerhafter Verbindung einmal mit frischem Token nochmal versuchen
+    if (!retried) return api<T>(path, init, true)
     throw new NeedsAuthError()
   }
   if (!res.ok) {

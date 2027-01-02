@@ -4,7 +4,7 @@ import { testSupabase } from '../data/backend'
 import { config, getAppKey, googleConfigured, setAppKey, setupSql, supabaseConfigured } from '../data/config'
 import { backendKind, countLocal, exportAll, importAll, reloadBackend, uploadLocal } from '../data/store'
 import { toDateKey } from '../lib/dates'
-import { disconnectGoogle, hasValidToken } from '../lib/google'
+import { checkGoogleConnection, disconnectGoogle, usesServerLink } from '../lib/google'
 
 export function SettingsPage() {
   return (
@@ -236,23 +236,46 @@ function BackupSection() {
 
 function GoogleSection() {
   const toast = useToast()
-  const [connected, setConnected] = useState(hasValidToken)
+  const [connected, setConnected] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!googleConfigured) return
+    let alive = true
+    void checkGoogleConnection().then((ok) => alive && setConnected(ok))
+    return () => {
+      alive = false
+    }
+  }, [])
   return (
     <section className="card stack-sm">
       <h2 className="card-title">Google Kalender</h2>
       {!googleConfigured ? (
         <p className="muted">Noch nicht eingerichtet (siehe ANLEITUNG.md).</p>
+      ) : connected === null ? (
+        <p className="muted">Verbindung wird geprüft …</p>
       ) : connected ? (
         <>
-          <p className="muted">Verbunden. Die Verbindung erneuert sich nach etwa einer Stunde mit einem Klick.</p>
+          <p className="muted">
+            {usesServerLink()
+              ? 'Verbunden. Die Verbindung erneuert sich automatisch, auf allen deinen Geräten.'
+              : 'Verbunden. Die Verbindung gilt etwa eine Stunde, danach genügt ein Klick auf „Verbinden“.'}
+          </p>
           <div className="row row-start">
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => {
-                disconnectGoogle()
-                setConnected(false)
-                toast('Von Google abgemeldet')
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm('Von Google abmelden? Der Kalender ist dann auf allen Geräten getrennt.')) return
+                setBusy(true)
+                try {
+                  await disconnectGoogle()
+                  setConnected(false)
+                  toast('Von Google abgemeldet')
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : String(err), 'error')
+                }
+                setBusy(false)
               }}
             >
               Von Google abmelden

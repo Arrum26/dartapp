@@ -9,7 +9,9 @@ import {
   createEvent,
   deleteEvent,
   getCalendarId,
-  hasValidToken,
+  clearGoogleRedirect,
+  googleRedirectResult,
+  mightBeConnected,
   listCalendars,
   listDartEvents,
   setCalendarId,
@@ -43,7 +45,9 @@ type Editing = { mode: 'new'; date: string } | { mode: 'edit'; event: DartEvent 
 
 function ConnectedCalendar() {
   const toast = useToast()
-  const [connected, setConnected] = useState(hasValidToken)
+  const [connected, setConnected] = useState(() => googleRedirectResult() === null && mightBeConnected())
+  const [returning, setReturning] = useState(() => googleRedirectResult() !== null)
+  const [busy, setBusy] = useState(false)
   const [calendarId, setCalId] = useState(getCalendarId)
   const [calendars, setCalendars] = useState<CalendarInfo[]>([])
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()))
@@ -56,6 +60,29 @@ function ConnectedCalendar() {
     if (err instanceof NeedsAuthError) setConnected(false)
     else toast(err instanceof Error ? err.message : String(err), 'error')
   }
+
+  // Rückkehr von der Google-Anmeldung
+  useEffect(() => {
+    const result = googleRedirectResult()
+    if (!result) return
+    let alive = true
+    result
+      .then(() => {
+        if (!alive) return
+        clearGoogleRedirect()
+        toast('Mit Google verbunden')
+        setConnected(true)
+      })
+      .catch((err) => {
+        if (!alive) return
+        clearGoogleRedirect()
+        toast(err instanceof Error ? err.message : String(err), 'error')
+      })
+      .finally(() => alive && setReturning(false))
+    return () => {
+      alive = false
+    }
+  }, [toast])
 
   useEffect(() => {
     if (!connected) return
@@ -81,13 +108,23 @@ function ConnectedCalendar() {
   }, [connected])
 
   async function connect() {
+    setBusy(true)
     try {
-      await connectGoogle()
+      if ((await connectGoogle()) === 'redirect') return // die Seite wechselt zu Google
       setEvents(null)
       setConnected(true)
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error')
     }
+    setBusy(false)
+  }
+
+  if (returning) {
+    return (
+      <section className="card stack-sm">
+        <h2 className="card-title">Verbindung mit Google wird eingerichtet …</h2>
+      </section>
+    )
   }
 
   if (!connected) {
@@ -95,12 +132,12 @@ function ConnectedCalendar() {
       <section className="card stack-sm">
         <h2 className="card-title">Mit Google Kalender verbinden</h2>
         <p className="muted">
-          Die Verbindung gilt jeweils etwa eine Stunde. Danach genügt ein Klick auf „Verbinden“, ohne erneute
-          Passwort-Eingabe.
+          Google fragt einmal, ob die App deinen Kalender lesen und Termine eintragen darf. Danach bleibt die
+          Verbindung bestehen.
         </p>
         <div className="row row-start">
-          <button type="button" className="btn btn-primary" onClick={() => void connect()}>
-            Verbinden
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void connect()}>
+            {busy ? 'Einen Moment …' : 'Verbinden'}
           </button>
         </div>
       </section>

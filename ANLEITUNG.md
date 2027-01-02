@@ -7,7 +7,7 @@ Du brauchst drei Konten:
 | Dienst | Wofür | Dauer |
 |---|---|---|
 | **Supabase** | speichert deine Daten online, damit PC und Handy dasselbe sehen | ca. 10 Minuten |
-| **Google Cloud** | erlaubt der App, deinen Google Kalender zu lesen und Termine einzutragen | ca. 15 Minuten |
+| **Google Cloud** | erlaubt der App, deinen Google Kalender zu lesen und Termine einzutragen | ca. 30 Minuten |
 | **GitHub** | stellt die App ins Internet, damit du sie am Handy öffnen kannst | ca. 15 Minuten |
 
 Die Reihenfolge unten ist die einfachste. Bis alles eingerichtet ist, funktioniert die App auch schon am PC und speichert dann im Browser.
@@ -86,7 +86,38 @@ Jedes Mal, wenn später etwas geändert und hochgeladen wird (`git push`), wird 
    - bei GitHub als Variable `VITE_GOOGLE_CLIENT_ID` (siehe Schritt 2.4), danach unter **Actions** den letzten Lauf mit **Re-run all jobs** neu starten
 7. In der App auf **Kalender → Verbinden**. Google warnt, dass die App nicht überprüft ist. Das ist normal bei eigenen Apps: **Weiter** klicken und den Zugriff auf den Kalender erlauben.
 
-Die Verbindung gilt jeweils etwa eine Stunde. Danach reicht ein Klick auf „Verbinden“.
+Ohne Schritt 3b gilt die Verbindung nur etwa eine Stunde, danach ist ein Klick auf „Verbinden“ nötig.
+
+---
+
+## Schritt 3b: Google dauerhaft verbinden
+
+Google gibt der App im Browser nur eine Erlaubnis für etwa eine Stunde. Eine dauerhafte Erlaubnis gibt es nur für einen Server, der ein geheimes Passwort der App (das **Client-Secret**) aufbewahrt. Diesen Server übernimmt ein kleines Programm bei Supabase, eine **Edge Function**. Sie ist im kostenlosen Angebot enthalten. Danach verbindest du dich einmal, und die Verbindung gilt auf allen Geräten.
+
+**In der Google Cloud Console** (console.cloud.google.com, Projekt `Oche`):
+
+1. **Google Auth Platform → Clients** → deinen Client anklicken.
+   - Unter **Autorisierte Weiterleitungs-URIs** hinzufügen: `https://BENUTZERNAME.github.io/dartapp/` (genau so, mit dem Schrägstrich am Ende). Für Tests am PC zusätzlich `http://localhost:5173/`.
+   - Rechts bei **Client-Secrets** das Secret kopieren. Ist es nicht sichtbar, **Add secret** klicken und das neue kopieren.
+   - **Speichern**.
+2. **Google Auth Platform → Zielgruppe** → **App veröffentlichen** (Status „In Produktion“). Sonst verfällt die dauerhafte Erlaubnis bei Google nach 7 Tagen. Eine Prüfung durch Google ist für den eigenen Gebrauch nicht nötig. Beim Verbinden erscheint nur der Hinweis „Google hat diese App nicht überprüft“, den du mit **Erweitert → Weiter zu Oche** bestätigst.
+
+**In Supabase** (supabase.com, dein Projekt):
+
+3. Links **Edge Functions → Secrets** (oder **Project Settings → Edge Functions**), zwei Secrets anlegen:
+   - `GOOGLE_CLIENT_ID` = deine Client-ID (dieselbe wie `VITE_GOOGLE_CLIENT_ID`)
+   - `GOOGLE_CLIENT_SECRET` = das Secret aus Punkt 1
+4. Links **Edge Functions → Deploy a new function → Via Editor**:
+   - Name: `google-auth` (genau so)
+   - Den ganzen Inhalt der Datei `supabase/functions/google-auth/index.ts` aus dem Projektordner in den Editor kopieren (vorhandenen Beispielcode vorher löschen)
+   - **Deploy function**
+5. Bei der Funktion `google-auth` unter **Details** (oder **Settings**) die Einstellung **Verify JWT** / **Enforce JWT verification** ausschalten und speichern. Der Schutz läuft über deinen App-Schlüssel.
+
+**In der App:**
+
+6. **Kalender → Verbinden**. Die Seite wechselt zu Google. Dort den Zugriff erlauben, danach kommst du automatisch zurück. Unter **Einstellungen → Google Kalender** steht dann „Die Verbindung erneuert sich automatisch“.
+
+Das Client-Secret liegt nur bei Supabase, nie in der App oder bei GitHub. Die dauerhafte Erlaubnis liegt in deiner Supabase-Tabelle und ist wie deine übrigen Daten durch den App-Schlüssel geschützt. „Von Google abmelden“ in den Einstellungen löscht sie für alle Geräte.
 
 ---
 
