@@ -6,7 +6,7 @@ export const SHORTLEG_MAX_DARTS = 18
 
 export const YEAR_KIND_LABELS: Record<YearEntryKind, string> = {
   score180: '180er',
-  score162: '162–167',
+  score162: '162–177',
   highFinish: 'Highfinish',
   shortLeg: 'Shortleg',
 }

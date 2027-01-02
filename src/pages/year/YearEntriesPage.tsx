@@ -120,7 +120,7 @@ export function YearEntriesPage() {
             180er eintragen
           </button>
           <button type="button" className="btn btn-primary" disabled={saving} onClick={() => addScore('score162')}>
-            162–167 eintragen
+            162–177 eintragen
           </button>
         </div>
       </section>

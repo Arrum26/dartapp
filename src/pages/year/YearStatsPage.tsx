@@ -11,7 +11,7 @@ import { countOf, yearOf } from '../../lib/year'
 const KINDS: YearEntryKind[] = ['score180', 'score162', 'highFinish', 'shortLeg']
 const CHART_LABELS: Record<YearEntryKind, string> = {
   score180: '180er',
-  score162: '162–167',
+  score162: '162–177',
   highFinish: 'Highfinishes',
   shortLeg: 'Shortlegs',
 }
@@ -76,7 +76,7 @@ export function YearStatsPage() {
               sub={hasPrev ? prevText(countOf(inPrev, 'score180')) : undefined}
             />
             <Tile
-              label="162–167"
+              label="162–177"
               value={formatNumber(countOf(inYear, 'score162'))}
               sub={hasPrev ? prevText(countOf(inPrev, 'score162')) : undefined}
             />
